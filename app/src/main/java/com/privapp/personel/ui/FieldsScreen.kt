@@ -1,6 +1,7 @@
 package com.privapp.personel.ui
 
 import android.app.Application
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -127,7 +127,8 @@ fun FieldsScreen(onBack: () -> Unit, vm: FieldsViewModel = viewModel()) {
             if (!vm.loading && vm.loadError == null) {
                 ExtendedFloatingActionButton(
                     onClick = { adding = true },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    // Metin erişilebilirlik ağacına aktarılmadığı için açıklama simgeye verilir.
+                    icon = { Icon(Icons.Default.Add, contentDescription = "Kutu ekle") },
                     text = { Text("Kutu ekle") },
                 )
             }
@@ -184,14 +185,12 @@ fun FieldsScreen(onBack: () -> Unit, vm: FieldsViewModel = viewModel()) {
                                 IconButton(onClick = { vm.move(i, 1) }, enabled = !vm.busy && i < vm.fields.lastIndex) {
                                     Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Aşağı taşı")
                                 }
-                                IconButton(onClick = { editing = f }, enabled = !vm.busy) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Düzenle")
-                                }
                                 IconButton(onClick = { deleting = f }, enabled = !vm.busy) {
                                     Icon(Icons.Default.Delete, contentDescription = "Sil")
                                 }
                             }
                         },
+                        modifier = Modifier.clickable(enabled = !vm.busy, onClickLabel = "Düzenle") { editing = f },
                     )
                     HorizontalDivider()
                 }

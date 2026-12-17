@@ -269,7 +269,7 @@ private fun RuleList(vm: RulesViewModel, onBack: () -> Unit, snackbar: SnackbarH
             if (!vm.loading && vm.loadError == null) {
                 ExtendedFloatingActionButton(
                     onClick = { vm.startNew() },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    icon = { Icon(Icons.Default.Add, contentDescription = "Kural ekle") },
                     text = { Text("Kural ekle") },
                 )
             }
