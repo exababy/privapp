@@ -4,11 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Kişi simgesi -->
+    <!-- Kimlik kartı -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,34a11,11 0,1 0,0.01 0z" />
+        android:pathData="M35,30h38a6,6 0,0 1,6 6v36a6,6 0,0 1,-6 6h-38a6,6 0,0 1,-6 -6v-36a6,6 0,0 1,6 -6z" />
+    <!-- Kişi -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M32,76c0,-12 10,-19 22,-19s22,7 22,19z" />
+        android:fillColor="#2B59C3"
+        android:pathData="M54,38a8,8 0,1 0,0.01 0z" />
+    <path
+        android:fillColor="#2B59C3"
+        android:pathData="M39,69c0,-8.5 6.7,-13 15,-13s15,4.5 15,13v1h-30z" />
 </vector>

@@ -4,36 +4,44 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,27 +130,55 @@ fun ListScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.load() }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Baslik("Personel Listesi") {
-                IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Ayarlar") }
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Personel", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        when {
+                            !vm.loaded -> "Liste"
+                            vm.persons.isEmpty() -> "Henüz kayıt yok"
+                            else -> "${vm.persons.size} kişi"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalIconButton(onClick = onSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = "Ayarlar")
+                }
             }
         },
         floatingActionButton = {
-            if (vm.sqlAyarli) {
-                FloatingActionButton(onClick = onAdd) { Icon(Icons.Default.Add, contentDescription = "Personel ekle") }
+            if (vm.sqlAyarli && vm.loaded) {
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Default.Add, contentDescription = "Personel ekle") },
+                    text = { Text("Personel ekle") },
+                )
             }
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             when {
                 !vm.sqlAyarli -> HataKutusu(
-                    "Başlamak için SQL sunucu bilgilerini girin.",
+                    "Personel listesi kendi SQL sunucunuzda tutulur. Başlamak için bağlantı bilgilerini girin.",
+                    title = "Önce SQL bağlantısı",
+                    icon = Simgeler.Veritabani,
                     actionLabel = "Ayarları aç",
                     onAction = onSettings,
                 )
 
                 vm.error != null && !vm.loaded -> HataKutusu(
                     vm.error!!,
+                    title = "Listeye ulaşılamadı",
+                    icon = Icons.Default.Warning,
                     onAction = { vm.load() },
                     secondaryLabel = "Ayarları aç",
                     onSecondary = onSettings,
@@ -151,27 +187,39 @@ fun ListScreen(
                 !vm.loaded -> Yukleniyor()
 
                 else -> {
-                    OutlinedTextField(
-                        value = vm.query,
-                        onValueChange = { vm.query = it },
-                        placeholder = { Text("Ara") },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (vm.query.isNotEmpty()) {
-                                IconButton(onClick = { vm.query = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Temizle")
+                    if (vm.persons.isNotEmpty()) {
+                        TextField(
+                            value = vm.query,
+                            onValueChange = { vm.query = it },
+                            placeholder = { Text("İsim veya telefon ara") },
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                            ),
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (vm.query.isNotEmpty()) {
+                                    IconButton(onClick = { vm.query = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Temizle")
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        )
+                    }
                     vm.error?.let {
                         Text(
                             it,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                         )
                     }
                     PullToRefreshBox(
@@ -185,36 +233,58 @@ fun ListScreen(
                             LazyColumn(Modifier.fillMaxSize()) {
                                 item {
                                     Box(Modifier.fillParentMaxSize()) {
-                                        HataKutusu(
-                                            if (vm.persons.isEmpty()) "Henüz personel yok. Eklemek için + düğmesine dokunun."
-                                            else "Aramayla eşleşen personel yok.",
-                                        )
+                                        if (vm.persons.isEmpty()) {
+                                            HataKutusu(
+                                                "İlk kaydı eklemek için aşağıdaki \"Personel ekle\" düğmesine dokunun.",
+                                                title = "Henüz personel yok",
+                                                icon = Simgeler.Kisiler,
+                                            )
+                                        } else {
+                                            HataKutusu(
+                                                "\"${vm.query.trim()}\" ile eşleşen personel bulunamadı.",
+                                                title = "Sonuç yok",
+                                                icon = Icons.Default.Search,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         } else {
-                            LazyColumn(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
                                 items(list, key = { it.id }) { p ->
-                                    ListItem(
-                                        leadingContent = { Avatar(vm.photoUrl(p), 48.dp) },
-                                        headlineContent = {
-                                            Text(p.adSoyad, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        },
-                                        supportingContent = {
-                                            if (p.telefon.isNotBlank()) Text(p.telefon, maxLines = 1)
-                                        },
-                                        trailingContent = {
+                                    Kart(Modifier.fillMaxWidth(), onClick = { onOpen(p.id) }) {
+                                        Row(
+                                            Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        ) {
+                                            Avatar(vm.photoUrl(p), 52.dp, name = p.adSoyad)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    p.adSoyad,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    p.telefon.ifBlank { "Telefon yok" },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                             if (p.telefon.isNotBlank()) {
-                                                IconButton(onClick = { ara(context, p.telefon) }) {
+                                                FilledTonalIconButton(onClick = { ara(context, p.telefon) }) {
                                                     Icon(Icons.Default.Call, contentDescription = "Ara")
                                                 }
                                             }
-                                        },
-                                        modifier = Modifier.clickable { onOpen(p.id) },
-                                    )
-                                    HorizontalDivider()
+                                        }
+                                    }
                                 }
-                                item { Box(Modifier.padding(bottom = 88.dp)) }
                             }
                         }
                     }

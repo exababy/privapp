@@ -10,36 +10,48 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,9 +64,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
@@ -317,10 +331,12 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
         }
     }
 
+    val ready = !vm.loading && vm.loadError == null
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Baslik(if (vm.yeni) "Yeni Personel" else "Personel", onBack) {
-                if (!vm.yeni && !vm.loading && vm.loadError == null) {
+            Baslik(if (vm.yeni) "Yeni personel" else "Personel", onBack) {
+                if (!vm.yeni && ready) {
                     IconButton(onClick = { confirmDelete = true }, enabled = !vm.busy) {
                         Icon(Icons.Default.Delete, contentDescription = "Sil")
                     }
@@ -328,24 +344,66 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (ready) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    AnaDugme(
+                        text = "Kaydet",
+                        onClick = { vm.save() },
+                        loading = vm.busy,
+                        loadingText = vm.busyText.ifEmpty { "Kaydediliyor…" },
+                        modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+        },
     ) { padding ->
         when {
             vm.loading -> Yukleniyor(Modifier.padding(padding))
-            vm.loadError != null -> HataKutusu(vm.loadError!!, Modifier.padding(padding), onAction = { vm.load() })
+            vm.loadError != null -> HataKutusu(
+                vm.loadError!!,
+                Modifier.padding(padding),
+                title = "Kayıt açılamadı",
+                icon = Icons.Default.Warning,
+                onAction = { vm.load() },
+            )
             else -> Column(
                 Modifier
                     .padding(padding)
                     .fillMaxSize()
-                    .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // Fotoğraf
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Avatar(vm.photoModel, 128.dp, Modifier.clickable(enabled = !vm.busy) { photoMenu = true })
-                        TextButton(onClick = { photoMenu = true }, enabled = !vm.busy) {
-                            Text(if (vm.hasPhoto) "Fotoğrafı değiştir" else "Fotoğraf ekle")
+                    Box {
+                        Avatar(
+                            vm.photoModel,
+                            124.dp,
+                            Modifier
+                                .border(3.dp, MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape)
+                                .clickable(enabled = !vm.busy, onClickLabel = "Fotoğrafı değiştir") { photoMenu = true },
+                            name = vm.values[KEY_AD_SOYAD].orEmpty(),
+                        )
+                        Surface(
+                            onClick = { photoMenu = true },
+                            enabled = !vm.busy,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            border = BorderStroke(3.dp, MaterialTheme.colorScheme.background),
+                            modifier = Modifier.align(Alignment.BottomEnd).size(42.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Simgeler.Kamera,
+                                    contentDescription = if (vm.hasPhoto) "Fotoğrafı değiştir" else "Fotoğraf ekle",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                         DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
                             DropdownMenuItem(text = { Text("Galeriden seç") }, onClick = {
@@ -375,50 +433,95 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                             }
                         }
                     }
+                    if (vm.pendingPhoto != null) {
+                        Text(
+                            "Yeni fotoğraf kaydedince Drive'a yüklenecek",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
 
-                vm.fields.forEach { f ->
-                    val value = vm.values[f.key].orEmpty()
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { vm.values[f.key] = it },
-                        label = { Text(f.label) },
-                        singleLine = f.type != FieldType.UZUN_METIN,
-                        minLines = if (f.type == FieldType.UZUN_METIN) 3 else 1,
-                        keyboardOptions = klavye(f.type, f.key),
-                        enabled = !vm.busy,
-                        trailingIcon = if (f.type == FieldType.TELEFON && value.isNotBlank()) {
-                            {
-                                IconButton(onClick = { ara(context, value) }) {
-                                    Icon(Icons.Default.Call, contentDescription = "Ara")
-                                }
+                // Kutular
+                BolumBasligi("Bilgiler")
+                Kart(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        vm.fields.forEach { f ->
+                            val value = vm.values[f.key].orEmpty()
+                            val leading: ImageVector? = when {
+                                f.key == KEY_AD_SOYAD -> Icons.Default.Person
+                                f.type == FieldType.TELEFON -> Icons.Default.Phone
+                                f.type == FieldType.EPOSTA -> Icons.Default.Email
+                                else -> null
                             }
-                        } else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                            OutlinedTextField(
+                                value = value,
+                                onValueChange = { vm.values[f.key] = it },
+                                label = { Text(f.label) },
+                                singleLine = f.type != FieldType.UZUN_METIN,
+                                minLines = if (f.type == FieldType.UZUN_METIN) 3 else 1,
+                                keyboardOptions = klavye(f.type, f.key),
+                                enabled = !vm.busy,
+                                leadingIcon = leading?.let { { Icon(it, contentDescription = null) } },
+                                trailingIcon = if (f.type == FieldType.TELEFON && value.isNotBlank()) {
+                                    {
+                                        IconButton(onClick = { ara(context, value) }) {
+                                            Icon(
+                                                Icons.Default.Call,
+                                                contentDescription = "Ara",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                } else null,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
 
+                // API kuralları
                 val usable = vm.rules.filter { r -> vm.fields.any { it.key == r.hedef } && vm.fields.any { it.key == r.kaynak } }
                 if (usable.isNotEmpty()) {
-                    Text("API işlemleri", style = MaterialTheme.typography.titleSmall)
-                    usable.forEach { rule ->
-                        OutlinedButton(onClick = { vm.runRule(rule) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("${rule.ad.ifBlank { "Kural" }}  (${vm.label(rule.kaynak)} → ${vm.label(rule.hedef)})")
+                    BolumBasligi("API işlemleri")
+                    Kart(Modifier.fillMaxWidth()) {
+                        usable.forEachIndexed { i, rule ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                Modifier.padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                SimgeRozeti(
+                                    Simgeler.Degisim,
+                                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                                    content = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    size = 40.dp,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        rule.ad.ifBlank { "Kural" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${vm.label(rule.kaynak)} → ${vm.label(rule.hedef)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                FilledTonalButton(onClick = { vm.runRule(rule) }, enabled = !vm.busy) {
+                                    Text("Çalıştır")
+                                }
+                            }
                         }
                     }
                 }
-
                 Spacer(Modifier.height(4.dp))
-                Button(onClick = { vm.save() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth()) {
-                    if (vm.busy) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(vm.busyText.ifEmpty { "Kaydediliyor…" })
-                        }
-                    } else {
-                        Text("Kaydet")
-                    }
-                }
             }
         }
     }
@@ -432,7 +535,7 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                 TextButton(onClick = {
                     confirmDelete = false
                     vm.delete()
-                }) { Text("Sil") }
+                }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") } },
         )
