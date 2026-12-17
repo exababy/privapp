@@ -73,14 +73,17 @@ kutuya yazılmış tüm verileri de siler.
 3. **Hedef kutular** – yanıtın yazılacağı kutu ya da kutular. Yanıt JSON ise içinden alınacak alanı
    `data.ad`, `data[0].ad` veya `sonuclar[0].deger` biçiminde yazabilirsiniz; boş bırakılırsa yanıtın
    tamamı yazılır. Alan bir nesneyi gösteriyorsa (örneğin yalnızca `data`) içindeki tüm alanlar
-   tek kutuya alt alta `AD = değer` satırları olarak yazılır. **Kutu ekle** ile aynı kurala başka satırlar ekleyerek tek istekle yanıtın farklı
+   tek kutuya alt alta `AD = değer` satırları olarak yazılır. Birkaç alanı aynı satırda birleştirmek
+   için alanları süslü parantezle yazın: `{data.ADI} / {data.SOYADI}` → `MEHMET / GÜLER` (aradaki
+   metin olduğu gibi kalır). **Kutu ekle** ile aynı kurala başka satırlar ekleyerek tek istekle yanıtın farklı
    alanlarını farklı kutulara yazdırabilirsiniz. Seçilen alanlardan biri yanıtta yoksa kural hata
    verir ve hiçbir kutuya yazmaz.
 
 Diğer kutuların değerleri de `{ad_soyad}`, `{telefon}`, `{ek_...}` yer tutucuları ile
 kullanılabilir. Kural ekranındaki **Test et** düğmesi kuralı kaydetmeden dener.
 Test sonucunda yanıttaki alanlar listelenir; bir alana dokunup yazılacağı kutuyu seçerseniz
-hedef satırı kendiliğinden doldurulur, alan yolunu elle yazmanız gerekmez.
+hedef satırı kendiliğinden doldurulur, alan yolunu elle yazmanız gerekmez. Dolu bir kutu
+seçildiğinde alanı yanına (aynı satıra) eklemek ya da yerine yazmak sorulur.
 
 Kurallar üç şekilde çalışır:
 

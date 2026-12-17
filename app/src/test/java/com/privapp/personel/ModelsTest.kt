@@ -79,4 +79,24 @@ class ModelsTest {
         val ms = SqlConfig(SqlType.MSSQL, "srv\\SQLEXPRESS", 1433, "d").jdbcUrl()
         assertTrue(ms, ms.startsWith("jdbc:jtds:sqlserver://srv:1433/d;") && ms.contains(";instance=SQLEXPRESS"))
     }
+
+    @Test
+    fun `hedefe alan yanina eklenir ve cikarilir`() {
+        val tek = RuleTarget("data.ADI", "ek_a")
+        assertEquals(listOf("data.ADI"), tek.yollar())
+        val iki = tek.yaninaEkle("data.SOYADI")
+        assertEquals(RuleTarget("{data.ADI} / {data.SOYADI}", "ek_a"), iki)
+        val uc = iki.yaninaEkle("data[0].X")
+        assertEquals("{data.ADI} / {data.SOYADI} / {data[0].X}", uc.yol)
+        assertEquals(listOf("data.ADI", "data.SOYADI", "data[0].X"), uc.yollar())
+
+        assertEquals("{data.ADI} / {data[0].X}", uc.cikar("data.SOYADI")!!.yol)
+        assertEquals("{data.SOYADI} / {data[0].X}", uc.cikar("data.ADI")!!.yol)
+        // Tek alan kalınca düz yola döner, hiç kalmayınca hedef silinir
+        assertEquals(tek, iki.cikar("data.SOYADI"))
+        assertEquals(null, tek.cikar("data.ADI"))
+        assertEquals(tek, tek.cikar("data.SOYADI"))
+        assertEquals(null, RuleTarget("Ad: {data.ADI}", "ek_a").cikar("data.ADI"))
+        assertEquals("Ad: {a}", RuleTarget("Ad: {a}\nSoyad: {b}", "ek_a").cikar("b")!!.yol)
+    }
 }

@@ -85,11 +85,48 @@ data class FieldDef(
 
 /** Yanıttan [yol] ile seçilen değerin yazılacağı [hedef] kutusu. */
 data class RuleTarget(
-    /** JSON yanıtından değer seçme yolu, örn. `data.items[0].ad`. Boşsa yanıtın tamamı. */
+    /**
+     * JSON yanıtından değer seçme yolu, örn. `data.items[0].ad`. Boşsa yanıtın tamamı.
+     * Birden fazla alan `{data.ADI} / {data.SOYADI}` biçiminde bir şablonla aynı satırda birleştirilebilir.
+     */
     val yol: String = "",
     /** Değerin yazılacağı kutunun anahtarı. */
     val hedef: String = "",
-)
+) {
+    /** [yol] alanları `{...}` ile birleştiren bir şablon mu? */
+    val sablon: Boolean get() = ALAN.containsMatchIn(yol)
+
+    /** Bu hedefin yanıttan okuduğu alan yolları. */
+    fun yollar(): List<String> =
+        if (sablon) ALAN.findAll(yol).map { it.groupValues[1].trim() }.toList() else listOf(yol.trim())
+
+    /** [alan] değerini mevcut değerin yanına, aynı satıra ekler: `{a} / {b}`. */
+    fun yaninaEkle(alan: String): RuleTarget =
+        copy(yol = (if (sablon) yol.trim() else "{${yol.trim()}}") + AYRAC + "{$alan}")
+
+    /** [alan] yolunu bu hedeften çıkarır; yazılacak alan kalmazsa null döner. */
+    fun cikar(alan: String): RuleTarget? {
+        if (!sablon) return if (yol.trim() == alan) null else this
+        fun icerir(parca: String) = ALAN.findAll(parca).any { it.groupValues[1].trim() == alan }
+        val kalan = yol.lines().mapNotNull { satir ->
+            if (!icerir(satir)) return@mapNotNull satir
+            satir.split(AYRAC).filterNot(::icerir).joinToString(AYRAC).ifBlank { null }
+        }.joinToString("\n").trim()
+        val alanlar = ALAN.findAll(kalan).toList()
+        return when {
+            alanlar.isEmpty() -> null
+            // Tek alan kaldıysa şablon yerine düz yol yazılır
+            alanlar.size == 1 && alanlar[0].value == kalan -> copy(yol = alanlar[0].groupValues[1].trim())
+            else -> copy(yol = kalan)
+        }
+    }
+
+    companion object {
+        /** Şablondaki `{alan.yolu}` yer tutucusu. */
+        val ALAN = Regex("\\{([^{}]+)\\}")
+        const val AYRAC = " / "
+    }
+}
 
 /**
  * Bir API kuralı: [kaynak] kutusundaki değerle istek atılır, yanıttan seçilen değerler

@@ -173,13 +173,17 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Deneme yanıtından seçilen [yol] alanını [hedef] kutusuna yazacak şekilde kuralı günceller. */
-    fun alanSec(yol: String, hedef: String) = edit { r ->
+    /**
+     * Deneme yanıtından seçilen [yol] alanını [hedef] kutusuna yazacak şekilde kuralı günceller.
+     * [yanina] açıksa kutuya zaten yazılan alanların yanına, aynı satıra eklenir; değilse yerine geçer.
+     */
+    fun alanSec(yol: String, hedef: String, yanina: Boolean = false) = edit { r ->
         val list = r.hedefler.toMutableList()
         val mevcut = list.indexOfFirst { it.hedef == hedef }
         val bos = list.indexOfFirst { it.hedef.isBlank() && it.yol.isBlank() }
         when {
-            mevcut >= 0 -> list[mevcut] = RuleTarget(yol, hedef)
+            mevcut >= 0 -> list[mevcut] =
+                if (yanina && list[mevcut].yol.isNotBlank()) list[mevcut].yaninaEkle(yol) else RuleTarget(yol, hedef)
             bos >= 0 -> list[bos] = RuleTarget(yol, hedef)
             else -> list.add(RuleTarget(yol, hedef))
         }
@@ -188,7 +192,7 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [yol] alanını yazan hedefleri kuraldan çıkarır. */
     fun alanKaldir(yol: String) = edit { r ->
-        r.copy(hedefler = r.hedefler.filter { it.yol.trim() != yol }.ifEmpty { listOf(RuleTarget()) })
+        r.copy(hedefler = r.hedefler.mapNotNull { it.cikar(yol) }.ifEmpty { listOf(RuleTarget()) })
     }
 
     fun cancelEdit() {
@@ -644,6 +648,7 @@ private fun RuleEditor(vm: RulesViewModel, rule: ApiRule, snackbar: SnackbarHost
                     "Tek istekle yanıtın farklı alanlarını farklı kutulara yazabilirsiniz. " +
                         "JSON yanıtı için alan örnekleri: data.ad, data[0].ad, sonuclar[0].deger. " +
                         "Yalnızca data yazarsanız içindeki tüm alanlar alt alta \"AD = değer\" olarak yazılır. " +
+                        "Birkaç alanı aynı satırda birleştirmek için: {data.ADI} / {data.SOYADI}. " +
                         "Alan boş bırakılırsa yanıtın tamamı yazılır.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
@@ -785,7 +790,7 @@ private fun TestSonucu(r: ApiResult, rule: ApiRule, vm: RulesViewModel) {
                 }
             }
         }
-        if (alanlar.isNotEmpty()) YanitAlanlari(alanlar, rule, vm)
+        if (alanlar.isNotEmpty()) YanitAlanlari(alanlar, r.body, rule, vm)
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (r.url.isNotEmpty()) {
@@ -811,15 +816,23 @@ private fun TestSonucu(r: ApiResult, rule: ApiRule, vm: RulesViewModel) {
 
 /** Deneme yanıtındaki alanlar; birine dokununca yazılacağı kutu seçilir. */
 @Composable
-private fun YanitAlanlari(alanlar: List<YanitAlani>, rule: ApiRule, vm: RulesViewModel) {
+private fun YanitAlanlari(alanlar: List<YanitAlani>, body: String, rule: ApiRule, vm: RulesViewModel) {
     val scheme = MaterialTheme.colorScheme
     var secilen by remember { mutableStateOf<String?>(null) }
-    fun bagliKutular(yol: String): List<String> = rule.hedefler.filter { it.yol.trim() == yol && it.hedef.isNotBlank() }.map { it.hedef }
+    // Seçilen kutu doluysa "yanına ekle / yerine yaz" sorusu için tutulur
+    var doluKutu by remember { mutableStateOf<FieldDef?>(null) }
+    fun bagliKutular(yol: String): List<String> = rule.hedefler.filter { yol in it.yollar() && it.hedef.isNotBlank() }.map { it.hedef }
+    fun kapat() {
+        secilen = null
+        doluKutu = null
+    }
+    fun onizle(sablon: String): String = runCatching { ApiRunner.extract(body, sablon) }.getOrDefault("").ifEmpty { "(boş)" }.take(300)
 
     Text("Yanıttaki alanlar", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
     Text(
-        "Bir alana dokunun, hangi kutuya yazılacağını seçin. \"Tüm alanlar\" yazan satır, " +
-            "içindeki her şeyi tek kutuya alt alta \"AD = değer\" olarak yazar.",
+        "Bir alana dokunun, hangi kutuya yazılacağını seçin. Dolu bir kutuyu seçerseniz yanına " +
+            "(aynı satıra) ekleyebilirsiniz. \"Tüm alanlar\" yazan satır, içindeki her şeyi tek kutuya " +
+            "alt alta \"AD = değer\" olarak yazar.",
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
     )
@@ -866,10 +879,41 @@ private fun YanitAlanlari(alanlar: List<YanitAlani>, rule: ApiRule, vm: RulesVie
         }
     }
 
-    secilen?.let { yol ->
+    val kutu = doluKutu
+    val yol = secilen
+    if (yol != null && kutu != null) {
+        // İkinci adım: kutuda zaten başka alan var
+        val mevcut = rule.hedefler.firstOrNull { it.hedef == kutu.key }
+        if (mevcut == null) {
+            kapat()
+        } else {
+            AlertDialog(
+                onDismissRequest = { kapat() },
+                title = { Text("\"${kutu.label}\" kutusu dolu") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Bu kutuya şu an yazılan: ${onizle(mevcut.yol)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        SecenekSatiri("Yanına ekle", onizle(mevcut.yaninaEkle(yol).yol)) {
+                            vm.alanSec(yol, kutu.key, yanina = true)
+                            kapat()
+                        }
+                        SecenekSatiri("Yerine yaz", onizle(yol)) {
+                            vm.alanSec(yol, kutu.key)
+                            kapat()
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { kapat() }) { Text("Vazgeç") } },
+            )
+        }
+    } else if (yol != null) {
         val bagli = bagliKutular(yol)
         AlertDialog(
-            onDismissRequest = { secilen = null },
+            onDismissRequest = { kapat() },
             title = { Text("Hangi kutuya yazılsın?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -886,8 +930,16 @@ private fun YanitAlanlari(alanlar: List<YanitAlani>, rule: ApiRule, vm: RulesVie
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable {
-                                    vm.alanSec(yol, f.key)
-                                    secilen = null
+                                    val mevcut = rule.hedefler.firstOrNull { it.hedef == f.key }
+                                    when {
+                                        // Bu alan zaten bu kutuya yazılıyor
+                                        mevcut != null && yol in mevcut.yollar() -> kapat()
+                                        mevcut == null || mevcut.yol.isBlank() -> {
+                                            vm.alanSec(yol, f.key)
+                                            kapat()
+                                        }
+                                        else -> doluKutu = f
+                                    }
                                 }
                                 .padding(horizontal = 8.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -898,15 +950,31 @@ private fun YanitAlanlari(alanlar: List<YanitAlani>, rule: ApiRule, vm: RulesVie
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { secilen = null }) { Text("Vazgeç") } },
+            confirmButton = { TextButton(onClick = { kapat() }) { Text("Vazgeç") } },
             dismissButton = if (bagli.isEmpty()) null else {
                 {
                     TextButton(onClick = {
                         vm.alanKaldir(yol)
-                        secilen = null
+                        kapat()
                     }) { Text("Bu alanı yazma", color = scheme.error) }
                 }
             },
         )
+    }
+}
+
+/** Başlığı ve altında sonucun önizlemesi olan, dokunulabilir seçenek. */
+@Composable
+private fun SecenekSatiri(title: String, preview: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        color = scheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = scheme.primary)
+            Text(preview, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

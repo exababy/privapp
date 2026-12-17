@@ -183,4 +183,20 @@ class ApiRunnerTest {
         assertEquals(mapOf("ek_a" to "MEHMET", "" to "MEHMET"), ApiRunner.hedefDegerleri(rule, body))
         assertTrue(ApiRunner.hedefDegerleri(ApiRule(id = "2"), body).isEmpty())
     }
+
+    @Test
+    fun `sablonla alanlar ayni satirda birlestirilir`() {
+        val body = """{"ok":true,"data":{"ADI":"MEHMET","SOYADI":"GÜLER","bos":null,"para":"$1 \\0"}}"""
+        assertEquals("MEHMET / GÜLER", ApiRunner.extract(body, "{data.ADI} / {data.SOYADI}"))
+        assertEquals("Ad: MEHMET, Soyad: GÜLER", ApiRunner.extract(body, " Ad: { data.ADI }, Soyad: {$.data.SOYADI} "))
+        assertEquals("MEHMET /  / true", ApiRunner.extract(body, "{data.ADI} / {data.bos} / {ok}"))
+        // Değerdeki özel karakterler olduğu gibi kalır
+        assertEquals("$1 \\0!", ApiRunner.extract(body, "{data.para}!"))
+        val e = assertThrows(IllegalArgumentException::class.java) { ApiRunner.extract(body, "{data.ADI} / {data.YOK}") }
+        assertTrue(e.message!!.contains("\"data.YOK\""))
+        assertThrows(IllegalArgumentException::class.java) { ApiRunner.extract("duz metin", "{a}") }
+
+        val rule = ApiRule(id = "1", hedefler = listOf(RuleTarget("data.ADI", "ek_a").yaninaEkle("data.SOYADI")))
+        assertEquals(mapOf("ek_a" to "MEHMET / GÜLER"), ApiRunner.hedefDegerleri(rule, body))
+    }
 }

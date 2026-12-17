@@ -101,16 +101,28 @@ class ApiRunner(private val client: OkHttpClient) {
          * Yanıttan değer seçer. [path] boşsa yanıtın tamamı döner. Yol örnekleri:
          * `ad`, `data.ad`, `sonuclar[0].deger`, `[0].ad`. Yol bir nesneyi ya da diziyi gösteriyorsa
          * (`data`) içindeki alanlar alt alta `AD = değer` satırları olarak döner.
+         * `{data.ADI} / {data.SOYADI}` gibi bir şablon yazılırsa alanlar aynı satırda birleştirilir.
          */
         fun extract(body: String, path: String): String {
-            val p = path.trim().removePrefix("$").removePrefix(".")
-            if (p.isEmpty()) return body.trim()
-            var cur: Any? = try {
-                JSONTokener(body).nextValue()
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Yanıt JSON değil")
+            val t = path.trim()
+            if (RuleTarget.ALAN.containsMatchIn(t)) {
+                // Şablon: her {alan} yanıttaki değeriyle değiştirilir, aradaki metin olduğu gibi kalır
+                val root = parse(body)
+                return RuleTarget.ALAN.replace(t) { m -> select(root, m.groupValues[1].trim()) }
             }
-            for (token in tokenize(p)) {
+            if (t.removePrefix("$").removePrefix(".").isEmpty()) return body.trim()
+            return select(parse(body), t)
+        }
+
+        private fun parse(body: String): Any? = try {
+            JSONTokener(body).nextValue()
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Yanıt JSON değil")
+        }
+
+        private fun select(root: Any?, path: String): String {
+            var cur = root
+            for (token in tokenize(path.removePrefix("$").removePrefix("."))) {
                 cur = when (token) {
                     is Int -> (cur as? JSONArray)?.opt(token)
                         ?: throw IllegalArgumentException("Yanıtta \"$path\" bulunamadı")
