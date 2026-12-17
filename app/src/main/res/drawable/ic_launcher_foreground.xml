@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Kişi simgesi -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,34a11,11 0,1 0,0.01 0z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,76c0,-12 10,-19 22,-19s22,7 22,19z" />
+</vector>
