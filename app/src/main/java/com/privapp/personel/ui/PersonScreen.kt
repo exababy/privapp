@@ -80,12 +80,14 @@ import com.privapp.personel.data.FieldDef
 import com.privapp.personel.data.FieldType
 import com.privapp.personel.data.KEY_AD_SOYAD
 import com.privapp.personel.data.KEY_TELEFON
+import com.privapp.personel.data.tarihGoster
 import com.privapp.personel.data.Person
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.LocalDate
 
 class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewModel(app) {
     private val g = app.graph
@@ -109,6 +111,10 @@ class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewM
     var rules by mutableStateOf<List<ApiRule>>(emptyList())
         private set
     val values = mutableStateMapOf<String, String>()
+
+    /** İşten ayrılma tarihi (`yyyy-AA-gg`); null ise hâlâ çalışıyor. */
+    var ayrilmaTarihi by mutableStateOf<String?>(null)
+        private set
 
     /** Kayıtlı (Drive'daki) fotoğrafın kimliği. */
     private var savedFotoId: String? = null
@@ -137,6 +143,7 @@ class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewM
                 if (!yeni) {
                     val p = g.repo.getPerson(id) ?: throw IllegalStateException("Kayıt bulunamadı (silinmiş olabilir)")
                     savedFotoId = p.fotoId
+                    ayrilmaTarihi = p.ayrilmaTarihi
                     values.clear()
                     values.putAll(p.tumDegerler())
                 }
@@ -251,6 +258,25 @@ class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewM
         }
     }
 
+    /** Personeli ayrılanlara taşır ya da yeniden çalışanlara alır. Formdaki diğer değişiklikleri kaydetmez. */
+    fun setAyrildi(ayrildi: Boolean) {
+        if (busy || yeni) return
+        busy = true
+        busyText = "Kaydediliyor…"
+        viewModelScope.launch {
+            try {
+                val tarih = if (ayrildi) LocalDate.now().toString() else null
+                g.repo.setAyrilma(id, tarih)
+                ayrilmaTarihi = tarih
+                message = if (ayrildi) "Ayrılanlar listesine taşındı" else "Çalışanlar listesine geri alındı"
+            } catch (e: Exception) {
+                message = e.mesaj()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun delete() {
         if (busy || yeni) return
         busy = true
@@ -318,6 +344,7 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
     val snackbar = remember { SnackbarHostState() }
     var photoMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmAyril by remember { mutableStateOf(false) }
     var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     fun takeIn(uri: Uri) {
@@ -446,6 +473,20 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                             }
                         }
                     }
+                    vm.ayrilmaTarihi?.let { tarih ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.padding(top = 12.dp),
+                        ) {
+                            Text(
+                                "İşten ayrıldı · ${tarihGoster(tarih)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     if (vm.pendingPhoto != null) {
                         Text(
                             "Yeni fotoğraf kaydedince Drive'a yüklenecek",
@@ -535,9 +576,57 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                         }
                     }
                 }
+                // Çalışıyor / işten ayrıldı
+                if (!vm.yeni) {
+                    val ayrildi = vm.ayrilmaTarihi != null
+                    BolumBasligi("Durum")
+                    Kart(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (ayrildi) "İşten ayrıldı" else "Çalışıyor", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (ayrildi) "Ayrılma tarihi: ${tarihGoster(vm.ayrilmaTarihi.orEmpty())}"
+                                    else "İşten çıkarınca kayıt silinmez, Ayrılanlar listesine taşınır",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { if (ayrildi) vm.setAyrildi(false) else confirmAyril = true },
+                                enabled = !vm.busy,
+                            ) {
+                                Text(if (ayrildi) "Geri al" else "İşten çıkar")
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
             }
         }
+    }
+
+    if (confirmAyril) {
+        AlertDialog(
+            onDismissRequest = { confirmAyril = false },
+            title = { Text("İşten çıkarılsın mı?") },
+            text = {
+                Text(
+                    "${vm.values[KEY_AD_SOYAD].orEmpty()} Ayrılanlar listesine taşınacak. Kaydı ve fotoğrafı silinmez; " +
+                        "istediğiniz zaman geri alabilirsiniz."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmAyril = false
+                    vm.setAyrildi(true)
+                }) { Text("İşten çıkar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmAyril = false }) { Text("Vazgeç") } },
+        )
     }
 
     if (confirmDelete) {

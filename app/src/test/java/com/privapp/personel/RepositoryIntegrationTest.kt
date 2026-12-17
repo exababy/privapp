@@ -107,6 +107,30 @@ class RepositoryIntegrationTest {
         repo.saveRules(listOf(rule, rule.copy(id = "r2", ad = "İkinci")))
         assertEquals(listOf("Sorgu", "İkinci"), repo.loadRules().map { it.ad })
 
+        // İşten ayrılma: yeni kayıtlar çalışıyor sayılır
+        assertTrue(repo.listPersons().all { it.aktif })
+        repo.setAyrilma(id2, "2026-12-17")
+        assertEquals("2026-12-17", repo.getPerson(id2)!!.ayrilmaTarihi)
+        assertEquals(listOf(id2), repo.listPersons().filter { !it.aktif }.map { it.id })
+        // Diğer güncellemeler durumu değiştirmez
+        repo.update(repo.getPerson(id2)!!.copy(telefon = "333", ayrilmaTarihi = null))
+        repo.updateValue(id2, dep.key, "Satış 2")
+        assertEquals("2026-12-17", repo.getPerson(id2)!!.ayrilmaTarihi)
+        repo.setAyrilma(id2, null)
+        assertTrue(repo.getPerson(id2)!!.aktif)
+
+        // Önceki sürümle oluşturulmuş tabloda kolon yoktur; ilk kullanımda eklenir, veriler durur
+        db.close()
+        Db.open(cfg).use { c -> c.createStatement().use { it.execute("ALTER TABLE ${Dialect.T_PERSONEL} DROP COLUMN ${Dialect.COL_AYRILMA}") } }
+        assertTrue(repo.listPersons().all { it.aktif })
+        repo.setAyrilma(id1, "2027-01-02")
+        val ayrilan = repo.getPerson(id1)!!
+        assertEquals("2027-01-02", ayrilan.ayrilmaTarihi)
+        assertEquals("Muhasebe", ayrilan.deger(dep.key))
+        assertTrue(repo.getPerson(id2)!!.aktif)
+        repo.ensureSchema()
+        repo.setAyrilma(id1, null)
+
         repo.delete(id3)
         assertNull(repo.getPerson(id3))
         assertEquals(2, repo.listPersons().size)

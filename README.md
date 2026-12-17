@@ -8,6 +8,8 @@ sunucu yoktur. Tüm bağlantı bilgileri uygulamanın **Ayarlar** ekranından gi
 
 - Personel listesi: fotoğraf, isim soyisim, telefon; arama, aşağı çekip yenileme, tek dokunuşla arama
 - Personel ekleme / düzenleme / silme; fotoğrafı galeriden seçme veya kamerayla çekme
+- **Çalışanlar / Ayrılanlar**: işten çıkan personel silinmez; kaydındaki "İşten çıkar" düğmesiyle
+  Ayrılanlar sekmesine taşınır, "Geri al" ile yeniden çalışanlara alınır
 - **Kutular**: Ayarlardan forma yeni kutu ekleme, yeniden adlandırma, sıralama, silme
 - **API Kuralları**: seçilen kutudaki veriyi bir API adresine gönderip yanıtı başka bir kutuya yazma
 - MySQL / MariaDB, Microsoft SQL Server ve PostgreSQL desteği
@@ -25,7 +27,7 @@ kendiliğinden oluşturulur:
 
 | Tablo | İçerik |
 | --- | --- |
-| `personel` | `id`, `ad_soyad`, `telefon`, `foto_id` (Drive dosya kimliği) ve eklediğiniz her kutu için bir `ek_...` kolonu |
+| `personel` | `id`, `ad_soyad`, `telefon`, `foto_id` (Drive dosya kimliği), `ayrilma_tarihi` (işten ayrılma tarihi, `yyyy-AA-gg`; çalışanlarda boş) ve eklediğiniz her kutu için bir `ek_...` kolonu |
 | `personel_ayar` | Kutu tanımları ve API kuralları (JSON). Aynı veritabanına bağlanan tüm cihazlar aynı ayarları görür |
 
 Dikkat edilecekler:

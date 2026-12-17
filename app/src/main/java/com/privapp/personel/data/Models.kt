@@ -19,7 +19,12 @@ data class Person(
     val fotoId: String? = null,
     /** Ek kutuların değerleri: kolon adı -> değer. */
     val ekstra: Map<String, String> = emptyMap(),
+    /** İşten ayrılma tarihi (`yyyy-AA-gg`); null ise hâlâ çalışıyor. */
+    val ayrilmaTarihi: String? = null,
 ) {
+    /** Hâlâ çalışıyor mu? */
+    val aktif: Boolean get() = ayrilmaTarihi == null
+
     fun deger(key: String): String = when (key) {
         KEY_AD_SOYAD -> adSoyad
         KEY_TELEFON -> telefon
@@ -35,6 +40,12 @@ data class Person(
     /** Tüm metin kutuları: kolon adı -> değer. */
     fun tumDegerler(): Map<String, String> =
         ekstra + mapOf(KEY_AD_SOYAD to adSoyad, KEY_TELEFON to telefon)
+}
+
+/** `2026-12-17` biçimindeki tarihi `17.12.2026` olarak gösterir; tanınmayan metni olduğu gibi bırakır. */
+fun tarihGoster(iso: String): String {
+    val p = iso.trim().split('-')
+    return if (p.size == 3 && p.all { part -> part.isNotEmpty() && part.all { it.isDigit() } }) "${p[2]}.${p[1]}.${p[0]}" else iso
 }
 
 enum class FieldType(val etiket: String) {

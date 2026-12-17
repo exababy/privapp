@@ -8,6 +8,7 @@ import com.privapp.personel.data.Person
 import com.privapp.personel.data.SqlConfig
 import com.privapp.personel.data.SqlType
 import com.privapp.personel.data.isCustomKey
+import com.privapp.personel.data.tarihGoster
 import com.privapp.personel.data.yeniAlanAnahtari
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,5 +99,14 @@ class ModelsTest {
         assertEquals(tek, tek.cikar("data.SOYADI"))
         assertEquals(null, RuleTarget("Ad: {data.ADI}", "ek_a").cikar("data.ADI"))
         assertEquals("Ad: {a}", RuleTarget("Ad: {a}\nSoyad: {b}", "ek_a").cikar("b")!!.yol)
+    }
+
+    @Test
+    fun `ayrilma tarihi durumu belirler ve gun ay yil olarak gosterilir`() {
+        assertTrue(Person(adSoyad = "A").aktif)
+        assertFalse(Person(adSoyad = "A", ayrilmaTarihi = "2026-12-17").aktif)
+        assertEquals("17.12.2026", tarihGoster("2026-12-17"))
+        assertEquals("bilinmiyor", tarihGoster("bilinmiyor"))
+        assertEquals("", tarihGoster(""))
     }
 }

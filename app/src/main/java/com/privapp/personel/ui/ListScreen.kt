@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -51,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.privapp.personel.data.Person
+import com.privapp.personel.data.tarihGoster
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -66,6 +70,12 @@ class ListViewModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
     var query by mutableStateOf("")
+
+    /** Açık sekme: false = çalışanlar, true = işten ayrılanlar. */
+    var ayrilanlar by mutableStateOf(false)
+
+    val aktifSayisi: Int get() = persons.count { it.aktif }
+    val ayrilanSayisi: Int get() = persons.size - aktifSayisi
 
     val sqlAyarli: Boolean get() = g.settings.sqlConfig()?.tamam == true
 
@@ -93,7 +103,13 @@ class ListViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun filtered(): List<Person> {
+    /** Açık sekmedeki, aramayla eşleşen personel. */
+    fun filtered(): List<Person> = eslesenler().filter { it.aktif != ayrilanlar }
+
+    /** Aramayla eşleşip diğer sekmede kalan personel sayısı. */
+    fun digerSekmedeEslesen(): Int = eslesenler().count { it.aktif == ayrilanlar }
+
+    private fun eslesenler(): List<Person> {
         val q = query.trim().lowercase(TR)
         if (q.isEmpty()) return persons
         val digits = q.filter { it.isDigit() }
@@ -142,7 +158,8 @@ fun ListScreen(
                         when {
                             !vm.loaded -> "Liste"
                             vm.persons.isEmpty() -> "Henüz kayıt yok"
-                            else -> "${vm.persons.size} kişi"
+                            vm.ayrilanSayisi == 0 -> "${vm.aktifSayisi} çalışan"
+                            else -> "${vm.aktifSayisi} çalışan · ${vm.ayrilanSayisi} ayrılan"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -214,6 +231,22 @@ fun ListScreen(
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                         )
                     }
+                    if (vm.persons.isNotEmpty()) {
+                        SingleChoiceSegmentedButtonRow(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        ) {
+                            SegmentedButton(
+                                selected = !vm.ayrilanlar,
+                                onClick = { vm.ayrilanlar = false },
+                                shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            ) { Text("Çalışanlar (${vm.aktifSayisi})", maxLines = 1) }
+                            SegmentedButton(
+                                selected = vm.ayrilanlar,
+                                onClick = { vm.ayrilanlar = true },
+                                shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            ) { Text("Ayrılanlar (${vm.ayrilanSayisi})", maxLines = 1) }
+                        }
+                    }
                     vm.error?.let {
                         Text(
                             it,
@@ -239,9 +272,29 @@ fun ListScreen(
                                                 title = "Henüz personel yok",
                                                 icon = Simgeler.Kisiler,
                                             )
+                                        } else if (vm.query.isBlank()) {
+                                            if (vm.ayrilanlar) {
+                                                HataKutusu(
+                                                    "Bir personeli buraya taşımak için kaydını açıp \"İşten çıkar\" düğmesine dokunun.",
+                                                    title = "İşten ayrılan yok",
+                                                    icon = Simgeler.Kisiler,
+                                                )
+                                            } else {
+                                                HataKutusu(
+                                                    "Tüm kayıtlar Ayrılanlar sekmesinde. Yeni kayıt için \"Personel ekle\" düğmesine dokunun.",
+                                                    title = "Çalışan personel yok",
+                                                    icon = Simgeler.Kisiler,
+                                                )
+                                            }
                                         } else {
+                                            val diger = vm.digerSekmedeEslesen()
                                             HataKutusu(
-                                                "\"${vm.query.trim()}\" ile eşleşen personel bulunamadı.",
+                                                "\"${vm.query.trim()}\" ile eşleşen personel bu sekmede bulunamadı." +
+                                                    if (diger > 0) {
+                                                        " ${if (vm.ayrilanlar) "Çalışanlar" else "Ayrılanlar"} sekmesinde $diger eşleşme var."
+                                                    } else {
+                                                        ""
+                                                    },
                                                 title = "Sonuç yok",
                                                 icon = Icons.Default.Search,
                                             )
@@ -276,6 +329,14 @@ fun ListScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                 )
+                                                p.ayrilmaTarihi?.let {
+                                                    Text(
+                                                        "Ayrıldı: ${tarihGoster(it)}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        maxLines = 1,
+                                                    )
+                                                }
                                             }
                                             if (p.telefon.isNotBlank()) {
                                                 FilledTonalIconButton(onClick = { ara(context, p.telefon) }) {

@@ -102,6 +102,9 @@ class Dialect(val type: SqlType) {
         return "ALTER TABLE $T_PERSONEL ADD $key $text"
     }
 
+    /** İşten ayrılma tarihini tutan kolonu ekler (önceki sürümlerle oluşturulmuş tablolarda yoktur). */
+    fun addAyrilma(): String = "ALTER TABLE $T_PERSONEL ADD $COL_AYRILMA VARCHAR(10) NULL"
+
     fun dropColumn(key: String): String {
         require(isCustomKey(key)) { "Geçersiz kolon adı: $key" }
         return "ALTER TABLE $T_PERSONEL DROP COLUMN $key"
@@ -110,6 +113,7 @@ class Dialect(val type: SqlType) {
     companion object {
         const val T_PERSONEL = "personel"
         const val T_AYAR = "personel_ayar"
+        const val COL_AYRILMA = "ayrilma_tarihi"
     }
 }
 

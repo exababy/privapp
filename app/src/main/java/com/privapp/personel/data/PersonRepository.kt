@@ -12,11 +12,14 @@ import java.util.Locale
  */
 class PersonRepository(private val db: Db) {
 
-    /** Tablolar yoksa oluşturur. */
+    /** Tablolar yoksa oluşturur; önceki sürümlerden kalan tabloya eksik kolonu ekler. */
     suspend fun ensureSchema() = db.use { c, d ->
         c.createStatement().use { st ->
             st.execute(d.createPersonel())
             st.execute(d.createAyar())
+        }
+        if (Dialect.COL_AYRILMA !in personelColumns(c)) {
+            c.createStatement().use { it.execute(d.addAyrilma()) }
         }
     }
 
@@ -134,6 +137,21 @@ class PersonRepository(private val db: Db) {
         Unit
     }
 
+    /**
+     * Personeli işten ayrıldı olarak işaretler ([tarih] `yyyy-AA-gg`) ya da null ile yeniden çalışanlara alır.
+     * Tablo önceki bir sürümle oluşturulmuşsa kolon ilk kullanımda eklenir.
+     */
+    suspend fun setAyrilma(id: Long, tarih: String?) = withSchema {
+        db.use { c, _ ->
+            c.prepareStatement("UPDATE ${Dialect.T_PERSONEL} SET ${Dialect.COL_AYRILMA} = ? WHERE id = ?").use { ps ->
+                ps.setString(1, tarih)
+                ps.setLong(2, id)
+                ps.executeUpdate()
+            }
+            Unit
+        }
+    }
+
     suspend fun delete(id: Long) = db.use { c, _ ->
         c.prepareStatement("DELETE FROM ${Dialect.T_PERSONEL} WHERE id = ?").use { ps ->
             ps.setLong(1, id)
@@ -162,6 +180,7 @@ class PersonRepository(private val db: Db) {
         var ad = ""
         var tel = ""
         var foto: String? = null
+        var ayrilma: String? = null
         val extra = HashMap<String, String>()
         cols.forEachIndexed { i, name ->
             val idx = i + 1
@@ -170,10 +189,11 @@ class PersonRepository(private val db: Db) {
                 name == "ad_soyad" -> ad = rs.getString(idx).orEmpty()
                 name == "telefon" -> tel = rs.getString(idx).orEmpty()
                 name == "foto_id" -> foto = rs.getString(idx)?.takeIf { it.isNotBlank() }
+                name == Dialect.COL_AYRILMA -> ayrilma = rs.getString(idx)?.trim()?.takeIf { it.isNotEmpty() }
                 isCustomKey(name) -> rs.getString(idx)?.let { if (it.isNotEmpty()) extra[name] = it }
             }
         }
-        return Person(id, ad, tel, foto, extra)
+        return Person(id, ad, tel, foto, extra, ayrilma)
     }
 
     private fun personelColumns(c: Connection): Set<String> =
