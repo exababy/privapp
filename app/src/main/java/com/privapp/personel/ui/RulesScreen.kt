@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
@@ -37,6 +38,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,6 +71,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.privapp.personel.data.ApiResult
 import com.privapp.personel.data.ApiRule
+import com.privapp.personel.data.ApiRunner
 import com.privapp.personel.data.FieldDef
 import com.privapp.personel.data.KEY_TELEFON
 import com.privapp.personel.data.RuleTarget
@@ -156,7 +159,35 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun edit(change: (ApiRule) -> ApiRule) {
-        editing = editing?.let(change)
+        val r = editing?.let(change) ?: return
+        editing = r
+        // Son deneme yanıtı duruyorsa yazılacak değerleri yeni hedeflere göre güncelle
+        testResult = testResult?.let { t ->
+            if (t.status !in 200..299) return@let t
+            try {
+                t.copy(ok = true, values = ApiRunner.hedefDegerleri(r, t.body), error = null)
+            } catch (e: Exception) {
+                t.copy(ok = false, values = emptyMap(), error = e.message ?: "Yanıt okunamadı")
+            }
+        }
+    }
+
+    /** Deneme yanıtından seçilen [yol] alanını [hedef] kutusuna yazacak şekilde kuralı günceller. */
+    fun alanSec(yol: String, hedef: String) = edit { r ->
+        val list = r.hedefler.toMutableList()
+        val mevcut = list.indexOfFirst { it.hedef == hedef }
+        val bos = list.indexOfFirst { it.hedef.isBlank() && it.yol.isBlank() }
+        when {
+            mevcut >= 0 -> list[mevcut] = RuleTarget(yol, hedef)
+            bos >= 0 -> list[bos] = RuleTarget(yol, hedef)
+            else -> list.add(RuleTarget(yol, hedef))
+        }
+        r.copy(hedefler = list)
+    }
+
+    /** [yol] alanını yazan hedefleri kuraldan çıkarır. */
+    fun alanKaldir(yol: String) = edit { r ->
+        r.copy(hedefler = r.hedefler.filter { it.yol.trim() != yol }.ifEmpty { listOf(RuleTarget()) })
     }
 
     fun cancelEdit() {
@@ -165,7 +196,10 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveEditing() {
-        val r = editing ?: return
+        // Hiç doldurulmamış hedef satırları kaydedilmez
+        val r = (editing ?: return).let { e ->
+            e.copy(hedefler = e.hedefler.filterNot { it.hedef.isBlank() && it.yol.isBlank() }.ifEmpty { listOf(RuleTarget()) })
+        }
         val error = when {
             r.ad.isBlank() -> "Kural adı gerekli"
             !r.url.trim().startsWith("http://") && !r.url.trim().startsWith("https://") -> "Adres http:// veya https:// ile başlamalı"
@@ -632,13 +666,14 @@ private fun RuleEditor(vm: RulesViewModel, rule: ApiRule, snackbar: SnackbarHost
                         value = vm.testValue,
                         onValueChange = { vm.testValue = it },
                         label = { Text("Deneme değeri (${vm.label(rule.kaynak)})") },
+                        supportingText = { Text("Test ettikten sonra yanıttaki alanlara dokunarak yazılacağı kutuyu seçebilirsiniz") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FilledTonalButton(onClick = { vm.test() }, enabled = !vm.testing, modifier = Modifier.fillMaxWidth()) {
                         if (vm.testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Test et")
                     }
-                    vm.testResult?.let { r -> TestSonucu(r, vm::label) }
+                    vm.testResult?.let { r -> TestSonucu(r, rule, vm) }
                 }
             }
         }
@@ -719,40 +754,149 @@ private fun YerTutucu(code: String, label: String) {
 }
 
 @Composable
-private fun TestSonucu(r: ApiResult, label: (String) -> String) {
+private fun TestSonucu(r: ApiResult, rule: ApiRule, vm: RulesViewModel) {
     val scheme = MaterialTheme.colorScheme
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (r.ok) {
+    val alanlar = remember(r.body) { ApiRunner.alanlar(r.body) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SelectionContainer {
+            if (!r.ok) {
+                DurumSeridi("Hata: ${r.error}", ok = false)
+            } else if (r.values.isEmpty()) {
+                DurumSeridi(
+                    if (alanlar.isEmpty()) "Yanıt geldi. 3. adımda yazılacağı kutuyu seçin."
+                    else "Yanıt geldi. Aşağıdaki alanlardan birine dokunup yazılacağı kutuyu seçin.",
+                    ok = true,
+                )
+            } else {
                 Surface(color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         r.values.forEach { (k, v) ->
                             Column {
-                                Text("\"${label(k)}\" kutusuna yazılacak", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    if (k.isBlank()) "Kutu seçilmedi" else "\"${vm.label(k)}\" kutusuna yazılacak",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                                 Text(v.ifEmpty { "(boş)" }.take(500), style = MaterialTheme.typography.titleMedium)
                             }
                         }
                     }
                 }
-            } else {
-                DurumSeridi("Hata: ${r.error}", ok = false)
             }
-            if (r.url.isNotEmpty()) {
-                Text("İstek: ${r.url}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        if (alanlar.isNotEmpty()) YanitAlanlari(alanlar, rule, vm)
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (r.url.isNotEmpty()) {
+                    Text("İstek: ${r.url}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                if (r.status != 0) {
+                    Text("Durum kodu: ${r.status}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                if (r.body.isNotEmpty()) {
+                    Surface(color = scheme.surfaceContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            r.body.take(2000),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
             }
-            if (r.status != 0) {
-                Text("Durum kodu: ${r.status}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            }
-            if (r.body.isNotEmpty()) {
-                Surface(color = scheme.surfaceContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        r.body.take(2000),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(10.dp),
+        }
+    }
+}
+
+/** Deneme yanıtındaki alanlar; birine dokununca yazılacağı kutu seçilir. */
+@Composable
+private fun YanitAlanlari(alanlar: List<Pair<String, String>>, rule: ApiRule, vm: RulesViewModel) {
+    val scheme = MaterialTheme.colorScheme
+    var secilen by remember { mutableStateOf<String?>(null) }
+    fun bagliKutular(yol: String): List<String> = rule.hedefler.filter { it.yol.trim() == yol && it.hedef.isNotBlank() }.map { it.hedef }
+
+    Text("Yanıttaki alanlar", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+    Text(
+        "Bir alana dokunun, hangi kutuya yazılacağını seçin.",
+        style = MaterialTheme.typography.bodySmall,
+        color = scheme.onSurfaceVariant,
+    )
+    Surface(color = scheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            alanlar.forEachIndexed { i, (yol, deger) ->
+                if (i > 0) HorizontalDivider(color = scheme.outlineVariant)
+                val bagli = bagliKutular(yol)
+                Row(
+                    Modifier.fillMaxWidth().clickable { secilen = yol }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(yol, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = scheme.primary)
+                        Text(
+                            deger.ifEmpty { "(boş)" }.take(200),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (bagli.isNotEmpty()) {
+                            Text(
+                                "→ " + bagli.joinToString(", ") { vm.label(it) },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.tertiary,
+                            )
+                        }
+                    }
+                    Icon(
+                        if (bagli.isEmpty()) Icons.Default.Add else Icons.Default.Check,
+                        contentDescription = if (bagli.isEmpty()) "Kutuya yaz" else "Kutuyu değiştir",
+                        tint = if (bagli.isEmpty()) scheme.onSurfaceVariant else scheme.tertiary,
                     )
                 }
             }
         }
+    }
+
+    secilen?.let { yol ->
+        val bagli = bagliKutular(yol)
+        AlertDialog(
+            onDismissRequest = { secilen = null },
+            title = { Text("Hangi kutuya yazılsın?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        yol,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = scheme.primary,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    vm.fields.forEach { f ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable {
+                                    vm.alanSec(yol, f.key)
+                                    secilen = null
+                                }
+                                .padding(horizontal = 8.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(f.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (f.key in bagli) Icon(Icons.Default.Check, contentDescription = "Seçili", tint = scheme.primary)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { secilen = null }) { Text("Vazgeç") } },
+            dismissButton = if (bagli.isEmpty()) null else {
+                {
+                    TextButton(onClick = {
+                        vm.alanKaldir(yol)
+                        secilen = null
+                    }) { Text("Bu alanı yazma", color = scheme.error) }
+                }
+            },
+        )
     }
 }

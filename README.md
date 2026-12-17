@@ -78,6 +78,8 @@ kutuya yazılmış tüm verileri de siler.
 
 Diğer kutuların değerleri de `{ad_soyad}`, `{telefon}`, `{ek_...}` yer tutucuları ile
 kullanılabilir. Kural ekranındaki **Test et** düğmesi kuralı kaydetmeden dener.
+Test sonucunda yanıttaki alanlar listelenir; bir alana dokunup yazılacağı kutuyu seçerseniz
+hedef satırı kendiliğinden doldurulur, alan yolunu elle yazmanız gerekmez.
 
 Kurallar üç şekilde çalışır:
 

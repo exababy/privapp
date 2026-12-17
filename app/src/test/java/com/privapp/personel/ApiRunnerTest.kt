@@ -119,4 +119,39 @@ class ApiRunnerTest {
         assertTrue(eksik.values.isEmpty())
         assertTrue(eksik.error!!.contains("data[0].XXX2"))
     }
+
+    @Test
+    fun `yanittaki alanlar secilebilir yollarla listelenir`() {
+        val nesne = """{"ok":true,"data":{"ADI":"MEHMET","SOYADI":"GÜLER","bos":null,"a.b":"x"},"meta":{"n":3}}"""
+        val alanlar = ApiRunner.alanlar(nesne).toMap()
+        assertEquals(
+            mapOf("ok" to "true", "data.ADI" to "MEHMET", "data.SOYADI" to "GÜLER", "data.bos" to "", "meta.n" to "3"),
+            alanlar,
+        )
+        // Listelenen her yol extract ile aynı değeri verir
+        alanlar.forEach { (yol, deger) -> assertEquals(deger, ApiRunner.extract(nesne, yol)) }
+
+        val dizi = """{"data":[{"XXX":"1","XXX2":"2"},{"XXX":"3"}],"liste":[1,2,3,4,5,6,7]}"""
+        val d = ApiRunner.alanlar(dizi).toMap()
+        assertEquals("1", d["data[0].XXX"])
+        assertEquals("2", d["data[0].XXX2"])
+        assertEquals("3", d["data[1].XXX"])
+        assertEquals("5", d["liste[4]"])
+        assertFalse(d.containsKey("liste[5]"))
+        d.forEach { (yol, deger) -> assertEquals(deger, ApiRunner.extract(dizi, yol)) }
+
+        assertEquals(mapOf("[0].a" to "x"), ApiRunner.alanlar("""[{"a":"x"}]""").toMap())
+        assertTrue(ApiRunner.alanlar("duz metin").isEmpty())
+        assertTrue(ApiRunner.alanlar("42").isEmpty())
+        assertTrue(ApiRunner.alanlar("<html>").isEmpty())
+        assertEquals(3, ApiRunner.alanlar(dizi, limit = 3).size)
+    }
+
+    @Test
+    fun `doldurulmamis hedef satiri atlanir`() {
+        val body = """{"data":{"ADI":"MEHMET"}}"""
+        val rule = ApiRule(id = "1", hedefler = listOf(RuleTarget(), RuleTarget("data.ADI", "ek_a"), RuleTarget("data.ADI", "")))
+        assertEquals(mapOf("ek_a" to "MEHMET", "" to "MEHMET"), ApiRunner.hedefDegerleri(rule, body))
+        assertTrue(ApiRunner.hedefDegerleri(ApiRule(id = "2"), body).isEmpty())
+    }
 }

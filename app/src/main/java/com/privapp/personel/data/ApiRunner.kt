@@ -63,13 +63,10 @@ class ApiRunner(private val client: OkHttpClient) {
                 if (!resp.isSuccessful) {
                     return ApiResult(false, resp.code, body, error = "Sunucu ${resp.code} yanıtı verdi", url = url)
                 }
-                val out = LinkedHashMap<String, String>()
-                for (h in rule.hedefler) {
-                    out[h.hedef] = try {
-                        extract(body, h.yol)
-                    } catch (e: Exception) {
-                        return ApiResult(false, resp.code, body, error = e.message ?: "Yanıt okunamadı", url = url)
-                    }
+                val out = try {
+                    hedefDegerleri(rule, body)
+                } catch (e: Exception) {
+                    return ApiResult(false, resp.code, body, error = e.message ?: "Yanıt okunamadı", url = url)
                 }
                 ApiResult(true, resp.code, body, out, url = url)
             }
@@ -120,6 +117,50 @@ class ApiRunner(private val client: OkHttpClient) {
             }
             return if (cur == null || cur == JSONObject.NULL) "" else cur.toString()
         }
+
+        /**
+         * Kuralın hedefleri için yanıttan değerleri seçer: hedef kutunun anahtarı -> değer.
+         * Henüz doldurulmamış (alanı da kutusu da boş) satırlar atlanır.
+         */
+        fun hedefDegerleri(rule: ApiRule, body: String): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for (h in rule.hedefler) {
+                if (h.hedef.isBlank() && h.yol.isBlank()) continue
+                out[h.hedef] = extract(body, h.yol)
+            }
+            return out
+        }
+
+        /**
+         * JSON yanıtındaki uç değerleri, [extract] ile seçilebilecek yollarıyla listeler:
+         * `data.ADI` -> `MEHMET`, `data[0].XXX` -> `123`. Yanıt JSON nesnesi ya da dizisi değilse boş döner.
+         * Dizilerin ilk [DIZI_SINIRI] öğesi, toplamda en çok [limit] alan listelenir.
+         */
+        fun alanlar(body: String, limit: Int = 200): List<Pair<String, String>> {
+            val root = try {
+                JSONTokener(body).nextValue()
+            } catch (e: Exception) {
+                return emptyList()
+            }
+            if (root !is JSONObject && root !is JSONArray) return emptyList()
+            val out = ArrayList<Pair<String, String>>()
+            fun walk(node: Any?, path: String) {
+                if (out.size >= limit) return
+                when (node) {
+                    is JSONObject -> for (k in node.keys()) {
+                        // Yol olarak yazılamayacak alan adları listelenmez
+                        if (k.isEmpty() || k != k.trim() || k.startsWith("$") || k.any { it == '.' || it == '[' || it == ']' }) continue
+                        walk(node.opt(k), if (path.isEmpty()) k else "$path.$k")
+                    }
+                    is JSONArray -> for (i in 0 until minOf(node.length(), DIZI_SINIRI)) walk(node.opt(i), "$path[$i]")
+                    else -> out.add(path to if (node == null || node == JSONObject.NULL) "" else node.toString())
+                }
+            }
+            walk(root, "")
+            return out
+        }
+
+        private const val DIZI_SINIRI = 5
 
         private fun tokenize(path: String): List<Any> {
             val out = ArrayList<Any>()
