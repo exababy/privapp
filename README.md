@@ -72,7 +72,8 @@ kutuya yazılmış tüm verileri de siler.
 2. **API** – metot, adres, isteğe bağlı başlıklar (örneğin `Authorization: Bearer ANAHTAR`) ve gövde.
 3. **Hedef kutular** – yanıtın yazılacağı kutu ya da kutular. Yanıt JSON ise içinden alınacak alanı
    `data.ad`, `data[0].ad` veya `sonuclar[0].deger` biçiminde yazabilirsiniz; boş bırakılırsa yanıtın
-   tamamı yazılır. **Kutu ekle** ile aynı kurala başka satırlar ekleyerek tek istekle yanıtın farklı
+   tamamı yazılır. Alan bir nesneyi gösteriyorsa (örneğin yalnızca `data`) içindeki tüm alanlar
+   tek kutuya alt alta `AD = değer` satırları olarak yazılır. **Kutu ekle** ile aynı kurala başka satırlar ekleyerek tek istekle yanıtın farklı
    alanlarını farklı kutulara yazdırabilirsiniz. Seçilen alanlardan biri yanıtta yoksa kural hata
    verir ve hiçbir kutuya yazmaz.
 

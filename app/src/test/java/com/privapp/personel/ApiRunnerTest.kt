@@ -3,6 +3,7 @@ package com.privapp.personel
 import com.privapp.personel.data.ApiRule
 import com.privapp.personel.data.ApiRunner
 import com.privapp.personel.data.RuleTarget
+import com.privapp.personel.data.YanitAlani
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -123,7 +124,7 @@ class ApiRunnerTest {
     @Test
     fun `yanittaki alanlar secilebilir yollarla listelenir`() {
         val nesne = """{"ok":true,"data":{"ADI":"MEHMET","SOYADI":"GÜLER","bos":null,"a.b":"x"},"meta":{"n":3}}"""
-        val alanlar = ApiRunner.alanlar(nesne).toMap()
+        val alanlar = tekiller(ApiRunner.alanlar(nesne))
         assertEquals(
             mapOf("ok" to "true", "data.ADI" to "MEHMET", "data.SOYADI" to "GÜLER", "data.bos" to "", "meta.n" to "3"),
             alanlar,
@@ -132,7 +133,7 @@ class ApiRunnerTest {
         alanlar.forEach { (yol, deger) -> assertEquals(deger, ApiRunner.extract(nesne, yol)) }
 
         val dizi = """{"data":[{"XXX":"1","XXX2":"2"},{"XXX":"3"}],"liste":[1,2,3,4,5,6,7]}"""
-        val d = ApiRunner.alanlar(dizi).toMap()
+        val d = tekiller(ApiRunner.alanlar(dizi))
         assertEquals("1", d["data[0].XXX"])
         assertEquals("2", d["data[0].XXX2"])
         assertEquals("3", d["data[1].XXX"])
@@ -140,11 +141,39 @@ class ApiRunnerTest {
         assertFalse(d.containsKey("liste[5]"))
         d.forEach { (yol, deger) -> assertEquals(deger, ApiRunner.extract(dizi, yol)) }
 
-        assertEquals(mapOf("[0].a" to "x"), ApiRunner.alanlar("""[{"a":"x"}]""").toMap())
+        assertEquals(mapOf("[0].a" to "x"), tekiller(ApiRunner.alanlar("""[{"a":"x"}]""")))
         assertTrue(ApiRunner.alanlar("duz metin").isEmpty())
         assertTrue(ApiRunner.alanlar("42").isEmpty())
         assertTrue(ApiRunner.alanlar("<html>").isEmpty())
         assertEquals(3, ApiRunner.alanlar(dizi, limit = 3).size)
+
+        // Nesne ve diziler de seçilebilir; kendi alanlarından önce gelir
+        val hepsi = ApiRunner.alanlar(nesne)
+        val gruplar = hepsi.filter { it.grup }.map { it.yol }.toSet()
+        assertEquals(setOf("data", "meta"), gruplar)
+        assertTrue(hepsi.indexOfFirst { it.yol == "data" } < hepsi.indexOfFirst { it.yol == "data.ADI" })
+        hepsi.forEach { assertEquals(it.deger, ApiRunner.extract(nesne, it.yol)) }
+        assertEquals(setOf("data", "data[0]", "data[1]", "liste"), ApiRunner.alanlar(dizi).filter { it.grup }.map { it.yol }.toSet())
+    }
+
+    private fun tekiller(list: List<YanitAlani>): Map<String, String> = list.filter { !it.grup }.associate { it.yol to it.deger }
+
+    @Test
+    fun `nesne secilirse alanlari alt alta yazilir`() {
+        val body = """{"ok":true,"data":{"ADI":"MEHMET","SOYADI":"GÜLER","bos":null,"adres":{"il":"İzmir"},"etiket":["a","b"],"kayit":[{"n":1}]}}"""
+        assertEquals(
+            setOf("ADI = MEHMET", "SOYADI = GÜLER", "bos = ", "adres.il = İzmir", "etiket = a, b", "kayit[0].n = 1"),
+            ApiRunner.extract(body, "data").lines().toSet(),
+        )
+        assertEquals("il = İzmir", ApiRunner.extract(body, "data.adres"))
+        assertEquals("a\nb", ApiRunner.extract(body, "data.etiket"))
+        // Tekil değerler değişmez
+        assertEquals("MEHMET", ApiRunner.extract(body, "data.ADI"))
+
+        // Kayıt listesi: kayıtlar arasında boş satır
+        val liste = """{"data":[{"XXX":"1"},{"XXX":"2"}]}"""
+        assertEquals("XXX = 1\n\nXXX = 2", ApiRunner.extract(liste, "data"))
+        assertEquals("XXX = 1", ApiRunner.extract(liste, "data[0]"))
     }
 
     @Test

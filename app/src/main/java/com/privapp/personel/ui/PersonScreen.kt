@@ -472,7 +472,8 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                                 value = value,
                                 onValueChange = { vm.values[f.key] = it },
                                 label = { Text(f.label) },
-                                singleLine = f.type != FieldType.UZUN_METIN,
+                                // Alt alta yazılmış (çok satırlı) değerler her kutu türünde tam görünsün
+                                singleLine = f.type != FieldType.UZUN_METIN && '\n' !in value,
                                 minLines = if (f.type == FieldType.UZUN_METIN) 3 else 1,
                                 keyboardOptions = klavye(f.type, f.key),
                                 enabled = !vm.busy,

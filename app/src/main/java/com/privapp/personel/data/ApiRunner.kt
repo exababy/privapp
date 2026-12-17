@@ -21,6 +21,9 @@ data class ApiResult(
     val url: String = "",
 )
 
+/** Deneme yanıtında seçilebilecek bir alan. [grup] ise birden fazla alanı alt alta içerir. */
+data class YanitAlani(val yol: String, val deger: String, val grup: Boolean = false)
+
 /**
  * API kurallarını çalıştırır. Şablonlarda `{deger}` kaynak kutunun değeri,
  * `{ad_soyad}`, `{telefon}`, `{ek_...}` ise ilgili kutunun değeri ile değiştirilir.
@@ -96,7 +99,8 @@ class ApiRunner(private val client: OkHttpClient) {
 
         /**
          * Yanıttan değer seçer. [path] boşsa yanıtın tamamı döner. Yol örnekleri:
-         * `ad`, `data.ad`, `sonuclar[0].deger`, `[0].ad`.
+         * `ad`, `data.ad`, `sonuclar[0].deger`, `[0].ad`. Yol bir nesneyi ya da diziyi gösteriyorsa
+         * (`data`) içindeki alanlar alt alta `AD = değer` satırları olarak döner.
          */
         fun extract(body: String, path: String): String {
             val p = path.trim().removePrefix("$").removePrefix(".")
@@ -115,7 +119,34 @@ class ApiRunner(private val client: OkHttpClient) {
                         ?: throw IllegalArgumentException("Yanıtta \"$path\" bulunamadı")
                 }
             }
-            return if (cur == null || cur == JSONObject.NULL) "" else cur.toString()
+            return bicimle(cur)
+        }
+
+        /** Tekil değeri olduğu gibi, nesne ve dizileri alt alta `AD = değer` satırları olarak yazar. */
+        private fun bicimle(node: Any?): String = when (node) {
+            null, JSONObject.NULL -> ""
+            is JSONObject -> ArrayList<String>().also { satirlar(node, "", it) }.joinToString("\n")
+            is JSONArray -> {
+                val items = (0 until node.length()).map { node.opt(it) }
+                // Kayıt listesi: her kaydın satırları, kayıtlar arasında boş satır
+                if (items.all(::tekil)) items.joinToString("\n", transform = ::bicimle)
+                else items.joinToString("\n\n", transform = ::bicimle)
+            }
+            else -> node.toString()
+        }
+
+        private fun tekil(node: Any?): Boolean = node !is JSONObject && node !is JSONArray
+
+        private fun satirlar(node: Any?, ad: String, out: MutableList<String>) {
+            when (node) {
+                is JSONObject -> for (k in node.keys()) satirlar(node.opt(k), if (ad.isEmpty()) k else "$ad.$k", out)
+                is JSONArray -> {
+                    val items = (0 until node.length()).map { node.opt(it) }
+                    if (items.all(::tekil)) out.add("$ad = " + items.joinToString(", ", transform = ::bicimle))
+                    else items.forEachIndexed { i, v -> satirlar(v, "$ad[$i]", out) }
+                }
+                else -> out.add("$ad = ${bicimle(node)}")
+            }
         }
 
         /**
@@ -132,32 +163,39 @@ class ApiRunner(private val client: OkHttpClient) {
         }
 
         /**
-         * JSON yanıtındaki uç değerleri, [extract] ile seçilebilecek yollarıyla listeler:
-         * `data.ADI` -> `MEHMET`, `data[0].XXX` -> `123`. Yanıt JSON nesnesi ya da dizisi değilse boş döner.
-         * Dizilerin ilk [DIZI_SINIRI] öğesi, toplamda en çok [limit] alan listelenir.
+         * JSON yanıtındaki alanları, [extract] ile seçilebilecek yollarıyla listeler:
+         * `data.ADI` -> `MEHMET`, `data[0].XXX` -> `123`. Nesne ve diziler de (`data`) içindekilerin
+         * alt alta yazılmış haliyle, kendi alanlarından önce listelenir. Yanıt JSON nesnesi ya da
+         * dizisi değilse boş döner. Dizilerin ilk [DIZI_SINIRI] öğesi, en çok [limit] alan listelenir.
          */
-        fun alanlar(body: String, limit: Int = 200): List<Pair<String, String>> {
+        fun alanlar(body: String, limit: Int = 200): List<YanitAlani> {
             val root = try {
                 JSONTokener(body).nextValue()
             } catch (e: Exception) {
                 return emptyList()
             }
             if (root !is JSONObject && root !is JSONArray) return emptyList()
-            val out = ArrayList<Pair<String, String>>()
+            val out = ArrayList<YanitAlani>()
             fun walk(node: Any?, path: String) {
                 if (out.size >= limit) return
                 when (node) {
-                    is JSONObject -> for (k in node.keys()) {
-                        // Yol olarak yazılamayacak alan adları listelenmez
-                        if (k.isEmpty() || k != k.trim() || k.startsWith("$") || k.any { it == '.' || it == '[' || it == ']' }) continue
-                        walk(node.opt(k), if (path.isEmpty()) k else "$path.$k")
+                    is JSONObject -> {
+                        if (path.isNotEmpty() && node.length() > 0) out.add(YanitAlani(path, bicimle(node), grup = true))
+                        for (k in node.keys()) {
+                            // Yol olarak yazılamayacak alan adları listelenmez
+                            if (k.isEmpty() || k != k.trim() || k.startsWith("$") || k.any { it == '.' || it == '[' || it == ']' }) continue
+                            walk(node.opt(k), if (path.isEmpty()) k else "$path.$k")
+                        }
                     }
-                    is JSONArray -> for (i in 0 until minOf(node.length(), DIZI_SINIRI)) walk(node.opt(i), "$path[$i]")
-                    else -> out.add(path to if (node == null || node == JSONObject.NULL) "" else node.toString())
+                    is JSONArray -> {
+                        if (path.isNotEmpty() && node.length() > 0) out.add(YanitAlani(path, bicimle(node), grup = true))
+                        for (i in 0 until minOf(node.length(), DIZI_SINIRI)) walk(node.opt(i), "$path[$i]")
+                    }
+                    else -> out.add(YanitAlani(path, bicimle(node), grup = false))
                 }
             }
             walk(root, "")
-            return out
+            return out.take(limit)
         }
 
         private const val DIZI_SINIRI = 5

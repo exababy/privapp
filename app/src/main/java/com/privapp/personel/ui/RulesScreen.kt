@@ -75,6 +75,7 @@ import com.privapp.personel.data.ApiRunner
 import com.privapp.personel.data.FieldDef
 import com.privapp.personel.data.KEY_TELEFON
 import com.privapp.personel.data.RuleTarget
+import com.privapp.personel.data.YanitAlani
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -642,6 +643,7 @@ private fun RuleEditor(vm: RulesViewModel, rule: ApiRule, snackbar: SnackbarHost
                 Text(
                     "Tek istekle yanıtın farklı alanlarını farklı kutulara yazabilirsiniz. " +
                         "JSON yanıtı için alan örnekleri: data.ad, data[0].ad, sonuclar[0].deger. " +
+                        "Yalnızca data yazarsanız içindeki tüm alanlar alt alta \"AD = değer\" olarak yazılır. " +
                         "Alan boş bırakılırsa yanıtın tamamı yazılır.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
@@ -809,20 +811,23 @@ private fun TestSonucu(r: ApiResult, rule: ApiRule, vm: RulesViewModel) {
 
 /** Deneme yanıtındaki alanlar; birine dokununca yazılacağı kutu seçilir. */
 @Composable
-private fun YanitAlanlari(alanlar: List<Pair<String, String>>, rule: ApiRule, vm: RulesViewModel) {
+private fun YanitAlanlari(alanlar: List<YanitAlani>, rule: ApiRule, vm: RulesViewModel) {
     val scheme = MaterialTheme.colorScheme
     var secilen by remember { mutableStateOf<String?>(null) }
     fun bagliKutular(yol: String): List<String> = rule.hedefler.filter { it.yol.trim() == yol && it.hedef.isNotBlank() }.map { it.hedef }
 
     Text("Yanıttaki alanlar", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
     Text(
-        "Bir alana dokunun, hangi kutuya yazılacağını seçin.",
+        "Bir alana dokunun, hangi kutuya yazılacağını seçin. \"Tüm alanlar\" yazan satır, " +
+            "içindeki her şeyi tek kutuya alt alta \"AD = değer\" olarak yazar.",
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
     )
     Surface(color = scheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Column {
-            alanlar.forEachIndexed { i, (yol, deger) ->
+            alanlar.forEachIndexed { i, alan ->
+                val yol = alan.yol
+                val deger = alan.deger
                 if (i > 0) HorizontalDivider(color = scheme.outlineVariant)
                 val bagli = bagliKutular(yol)
                 Row(
@@ -831,11 +836,16 @@ private fun YanitAlanlari(alanlar: List<Pair<String, String>>, rule: ApiRule, vm
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(yol, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = scheme.primary)
                         Text(
-                            deger.ifEmpty { "(boş)" }.take(200),
+                            if (alan.grup) "$yol  ·  Tüm alanlar" else yol,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = scheme.primary,
+                        )
+                        Text(
+                            deger.ifEmpty { "(boş)" }.take(400),
                             style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
+                            maxLines = if (alan.grup) 6 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (bagli.isNotEmpty()) {
