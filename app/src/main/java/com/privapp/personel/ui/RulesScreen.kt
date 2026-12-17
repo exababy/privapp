@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -70,6 +71,7 @@ import com.privapp.personel.data.ApiResult
 import com.privapp.personel.data.ApiRule
 import com.privapp.personel.data.FieldDef
 import com.privapp.personel.data.KEY_TELEFON
+import com.privapp.personel.data.RuleTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -138,8 +140,11 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun label(key: String): String = fields.firstOrNull { it.key == key }?.label ?: "?"
 
+    /** Kuralın yazdığı kutuların adları, virgülle. */
+    fun hedefAdlari(rule: ApiRule): String = rule.hedefKutulari.joinToString(", ") { label(it) }
+
     fun startNew() {
-        editing = ApiRule(id = UUID.randomUUID().toString(), kaynak = KEY_TELEFON, hedef = "")
+        editing = ApiRule(id = UUID.randomUUID().toString(), kaynak = KEY_TELEFON)
         testResult = null
         testValue = ""
     }
@@ -165,14 +170,16 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
             r.ad.isBlank() -> "Kural adı gerekli"
             !r.url.trim().startsWith("http://") && !r.url.trim().startsWith("https://") -> "Adres http:// veya https:// ile başlamalı"
             fields.none { it.key == r.kaynak } -> "Kaynak kutuyu seçin"
-            fields.none { it.key == r.hedef } -> "Hedef kutuyu seçin"
+            r.hedefler.isEmpty() || r.hedefKutulari.any { h -> fields.none { it.key == h } } -> "Hedef kutuyu seçin"
+            r.hedefKutulari.distinct().size != r.hedefler.size -> "Aynı hedef kutu iki kez seçilemez"
             else -> null
         }
         if (error != null) {
             message = error
             return
         }
-        val updated = if (rules.any { it.id == r.id }) rules.map { if (it.id == r.id) r else it } else rules + r
+        val temiz = r.copy(hedefler = r.hedefler.map { it.copy(yol = it.yol.trim()) })
+        val updated = if (rules.any { it.id == r.id }) rules.map { if (it.id == r.id) temiz else it } else rules + temiz
         persist(updated) { editing = null }
     }
 
@@ -207,7 +214,10 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Kuralı tüm personele uygular. [overwrite] kapalıysa hedef kutusu dolu olanlar atlanır. */
+    /**
+     * Kuralı tüm personele uygular. [overwrite] kapalıysa yalnızca boş hedef kutuları doldurulur;
+     * tüm hedef kutuları dolu olan personel atlanır.
+     */
     fun runForAll(rule: ApiRule, overwrite: Boolean) {
         if (toplu?.bitti == false) return
         toplu = TopluDurum(rule)
@@ -219,12 +229,13 @@ class RulesViewModel(app: Application) : AndroidViewModel(app) {
                 for (p in persons) {
                     ensureActive()
                     val source = p.deger(rule.kaynak)
-                    d = if (source.isBlank() || (!overwrite && p.deger(rule.hedef).isNotBlank())) {
+                    val yazilacak = rule.hedefKutulari.filter { overwrite || p.deger(it).isBlank() }
+                    d = if (source.isBlank() || yazilacak.isEmpty()) {
                         d.copy(atlanan = d.atlanan + 1)
                     } else {
                         val r = withContext(Dispatchers.IO) { g.api.run(rule, p.tumDegerler()) }
                         if (r.ok) {
-                            g.repo.updateValue(p.id, rule.hedef, r.value.orEmpty())
+                            for (k in yazilacak) g.repo.updateValue(p.id, k, r.values[k].orEmpty())
                             d.copy(guncellenen = d.guncellenen + 1)
                         } else {
                             d.copy(hatali = d.hatali + 1, sonHata = "${p.adSoyad}: ${r.error}")
@@ -323,7 +334,7 @@ private fun RuleList(vm: RulesViewModel, onBack: () -> Unit, snackbar: SnackbarH
                                 }
                                 Text(
                                     "Kural, seçtiğiniz kutudaki veriyi bir API adresine gönderir ve gelen yanıtı " +
-                                        "seçtiğiniz başka bir kutuya yazar.",
+                                        "seçtiğiniz bir ya da birden fazla kutuya yazar.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onPrimaryContainer,
                                 )
@@ -358,7 +369,7 @@ private fun RuleList(vm: RulesViewModel, onBack: () -> Unit, snackbar: SnackbarH
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(rule.ad, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    "${vm.label(rule.kaynak)} → ${vm.label(rule.hedef)}" +
+                                    "${vm.label(rule.kaynak)} → ${vm.hedefAdlari(rule)}" +
                                         if (rule.otomatik) " · otomatik" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
@@ -401,7 +412,7 @@ private fun RuleList(vm: RulesViewModel, onBack: () -> Unit, snackbar: SnackbarH
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "\"${rule.ad}\" kuralı, \"${vm.label(rule.kaynak)}\" kutusu dolu olan her personel için " +
-                            "çalıştırılacak ve yanıt \"${vm.label(rule.hedef)}\" kutusuna yazılacak."
+                            "çalıştırılacak ve yanıt şu kutulara yazılacak: ${vm.hedefAdlari(rule)}."
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -572,28 +583,40 @@ private fun RuleEditor(vm: RulesViewModel, rule: ApiRule, snackbar: SnackbarHost
                 }
             }
 
-            Adim(3, "Yanıt hangi kutuya yazılacak?") {
-                OutlinedTextField(
-                    value = rule.yanitYolu,
-                    onValueChange = { v -> vm.edit { it.copy(yanitYolu = v) } },
-                    label = { Text("Yanıttan alınacak alan (isteğe bağlı)") },
-                    supportingText = { Text("JSON yanıtı için örnek: data.ad veya sonuclar[0].deger. Boşsa yanıtın tamamı yazılır.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            Adim(3, "Yanıt hangi kutulara yazılacak?") {
+                rule.hedefler.forEachIndexed { i, h ->
+                    HedefSatiri(
+                        no = i + 1,
+                        hedef = h,
+                        fields = vm.fields,
+                        silinebilir = rule.hedefler.size > 1,
+                        onChange = { yeni ->
+                            vm.edit { r -> r.copy(hedefler = r.hedefler.toMutableList().also { it[i] = yeni }) }
+                        },
+                        onDelete = {
+                            vm.edit { r -> r.copy(hedefler = r.hedefler.filterIndexed { j, _ -> j != i }) }
+                        },
+                    )
+                }
+                OutlinedButton(
+                    onClick = { vm.edit { it.copy(hedefler = it.hedefler + RuleTarget()) } },
                     modifier = Modifier.fillMaxWidth(),
-                )
-                Secim(
-                    label = "Hedef kutu",
-                    options = vm.fields,
-                    selected = vm.fields.firstOrNull { it.key == rule.hedef },
-                    text = { it.label },
-                    onSelect = { f -> vm.edit { it.copy(hedef = f.key) } },
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Kutu ekle", Modifier.padding(start = 8.dp))
+                }
+                Text(
+                    "Tek istekle yanıtın farklı alanlarını farklı kutulara yazabilirsiniz. " +
+                        "JSON yanıtı için alan örnekleri: data.ad, data[0].ad, sonuclar[0].deger. " +
+                        "Alan boş bırakılırsa yanıtın tamamı yazılır.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Kaydederken otomatik çalıştır", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Personel kaydedilirken hedef kutu boşsa kural kendiliğinden çalışır",
+                            "Personel kaydedilirken boş hedef kutusu varsa kural kendiliğinden çalışır; dolu kutulara dokunmaz",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -615,9 +638,55 @@ private fun RuleEditor(vm: RulesViewModel, rule: ApiRule, snackbar: SnackbarHost
                     FilledTonalButton(onClick = { vm.test() }, enabled = !vm.testing, modifier = Modifier.fillMaxWidth()) {
                         if (vm.testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Test et")
                     }
-                    vm.testResult?.let { r -> TestSonucu(r) }
+                    vm.testResult?.let { r -> TestSonucu(r, vm::label) }
                 }
             }
+        }
+    }
+}
+
+/** Yanıttan alınacak alan ile yazılacağı kutuyu seçtiren satır. */
+@Composable
+private fun HedefSatiri(
+    no: Int,
+    hedef: RuleTarget,
+    fields: List<FieldDef>,
+    silinebilir: Boolean,
+    onChange: (RuleTarget) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(color = scheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$no. kutu", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                // Silme düğmesi yokken de satır yüksekliği aynı kalsın
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    if (silinebilir) {
+                        IconButton(onClick = onDelete) {
+                            Icon(Icons.Default.Delete, contentDescription = "$no. kutuyu kaldır", tint = scheme.error)
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = hedef.yol,
+                onValueChange = { onChange(hedef.copy(yol = it)) },
+                label = { Text("Yanıttan alınacak alan (isteğe bağlı)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Secim(
+                label = "Hedef kutu",
+                options = fields,
+                selected = fields.firstOrNull { it.key == hedef.hedef },
+                text = { it.label },
+                onSelect = { onChange(hedef.copy(hedef = it.key)) },
+            )
         }
     }
 }
@@ -650,15 +719,19 @@ private fun YerTutucu(code: String, label: String) {
 }
 
 @Composable
-private fun TestSonucu(r: ApiResult) {
+private fun TestSonucu(r: ApiResult, label: (String) -> String) {
     val scheme = MaterialTheme.colorScheme
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.ok) {
                 Surface(color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Kutuya yazılacak değer", style = MaterialTheme.typography.labelMedium)
-                        Text(r.value.orEmpty().ifEmpty { "(boş)" }.take(500), style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        r.values.forEach { (k, v) ->
+                            Column {
+                                Text("\"${label(k)}\" kutusuna yazılacak", style = MaterialTheme.typography.labelMedium)
+                                Text(v.ifEmpty { "(boş)" }.take(500), style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
                     }
                 }
             } else {

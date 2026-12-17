@@ -10,12 +10,12 @@ import org.json.JSONTokener
 import java.net.URLEncoder
 
 data class ApiResult(
-    /** İstek başarılı ve bir değer elde edildiyse true. */
+    /** İstek başarılı ve tüm hedefler için değer elde edildiyse true. */
     val ok: Boolean,
     val status: Int = 0,
     val body: String = "",
-    /** Hedef kutuya yazılacak değer. */
-    val value: String? = null,
+    /** Yazılacak değerler: hedef kutunun anahtarı -> değer (kuraldaki sırayla). */
+    val values: Map<String, String> = emptyMap(),
     val error: String? = null,
     /** Gönderilen son adres (test ekranında gösterilir). */
     val url: String = "",
@@ -63,12 +63,15 @@ class ApiRunner(private val client: OkHttpClient) {
                 if (!resp.isSuccessful) {
                     return ApiResult(false, resp.code, body, error = "Sunucu ${resp.code} yanıtı verdi", url = url)
                 }
-                val value = try {
-                    extract(body, rule.yanitYolu)
-                } catch (e: Exception) {
-                    return ApiResult(false, resp.code, body, error = e.message ?: "Yanıt okunamadı", url = url)
+                val out = LinkedHashMap<String, String>()
+                for (h in rule.hedefler) {
+                    out[h.hedef] = try {
+                        extract(body, h.yol)
+                    } catch (e: Exception) {
+                        return ApiResult(false, resp.code, body, error = e.message ?: "Yanıt okunamadı", url = url)
+                    }
                 }
-                ApiResult(true, resp.code, body, value, url = url)
+                ApiResult(true, resp.code, body, out, url = url)
             }
         } catch (e: Exception) {
             ApiResult(false, error = e.message ?: e.javaClass.simpleName, url = url)

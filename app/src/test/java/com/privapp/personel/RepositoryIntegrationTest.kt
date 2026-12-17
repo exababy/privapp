@@ -1,6 +1,7 @@
 package com.privapp.personel
 
 import com.privapp.personel.data.ApiRule
+import com.privapp.personel.data.RuleTarget
 import com.privapp.personel.data.Db
 import com.privapp.personel.data.Dialect
 import com.privapp.personel.data.FieldType
@@ -101,7 +102,7 @@ class RepositoryIntegrationTest {
 
         // API kuralları
         assertEquals(0, repo.loadRules().size)
-        val rule = ApiRule("r1", "Sorgu", "telefon", "GET", "https://x/?t={deger}", "", "", "a.b", dep.key, true)
+        val rule = ApiRule("r1", "Sorgu", "telefon", "GET", "https://x/?t={deger}", "", "", listOf(RuleTarget("a.b", dep.key)), true)
         repo.saveRules(listOf(rule))
         repo.saveRules(listOf(rule, rule.copy(id = "r2", ad = "İkinci")))
         assertEquals(listOf("Sorgu", "İkinci"), repo.loadRules().map { it.ad })

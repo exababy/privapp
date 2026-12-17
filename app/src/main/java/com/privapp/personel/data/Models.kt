@@ -83,9 +83,17 @@ data class FieldDef(
     }
 }
 
+/** Yanıttan [yol] ile seçilen değerin yazılacağı [hedef] kutusu. */
+data class RuleTarget(
+    /** JSON yanıtından değer seçme yolu, örn. `data.items[0].ad`. Boşsa yanıtın tamamı. */
+    val yol: String = "",
+    /** Değerin yazılacağı kutunun anahtarı. */
+    val hedef: String = "",
+)
+
 /**
- * Bir API kuralı: [kaynak] kutusundaki değerle istek atılır, yanıttan [yanitYolu] ile
- * seçilen değer [hedef] kutusuna yazılır.
+ * Bir API kuralı: [kaynak] kutusundaki değerle istek atılır, yanıttan seçilen değerler
+ * [hedefler] içindeki kutulara yazılır. Tek istekle birden fazla kutu doldurulabilir.
  */
 data class ApiRule(
     val id: String,
@@ -97,40 +105,59 @@ data class ApiRule(
     /** Her satır `Başlık: değer` biçiminde. */
     val basliklar: String = "",
     val govde: String = "",
-    /** JSON yanıtından değer seçme yolu, örn. `data.items[0].ad`. Boşsa yanıtın tamamı. */
-    val yanitYolu: String = "",
-    /** Yanıtın yazılacağı kutunun anahtarı. */
-    val hedef: String = "",
-    /** Kayıt sırasında, hedef kutu boşsa kendiliğinden çalışsın. */
+    /** Yanıtın hangi alanının hangi kutuya yazılacağı; en az bir satır. */
+    val hedefler: List<RuleTarget> = listOf(RuleTarget()),
+    /** Kayıt sırasında, boş hedef kutusu varsa kendiliğinden çalışsın. */
     val otomatik: Boolean = false,
 ) {
-    fun toJson(): JSONObject = JSONObject()
-        .put("id", id)
-        .put("ad", ad)
-        .put("kaynak", kaynak)
-        .put("metot", metot)
-        .put("url", url)
-        .put("basliklar", basliklar)
-        .put("govde", govde)
-        .put("yanitYolu", yanitYolu)
-        .put("hedef", hedef)
-        .put("otomatik", otomatik)
+    /** Yazılacak kutuların anahtarları. */
+    val hedefKutulari: List<String> get() = hedefler.map { it.hedef }
+
+    fun toJson(): JSONObject {
+        val ilk = hedefler.firstOrNull() ?: RuleTarget()
+        return JSONObject()
+            .put("id", id)
+            .put("ad", ad)
+            .put("kaynak", kaynak)
+            .put("metot", metot)
+            .put("url", url)
+            .put("basliklar", basliklar)
+            .put("govde", govde)
+            .put("hedefler", JSONArray().apply {
+                hedefler.forEach { put(JSONObject().put("yol", it.yol).put("hedef", it.hedef)) }
+            })
+            // Tek hedefli eski sürümler kuralı okuyabilsin diye ilk hedef ayrıca yazılır.
+            .put("yanitYolu", ilk.yol)
+            .put("hedef", ilk.hedef)
+            .put("otomatik", otomatik)
+    }
 
     companion object {
         val METOTLAR = listOf("GET", "POST", "PUT", "PATCH")
 
-        fun fromJson(o: JSONObject): ApiRule = ApiRule(
-            id = o.getString("id"),
-            ad = o.optString("ad"),
-            kaynak = o.optString("kaynak", KEY_TELEFON),
-            metot = o.optString("metot", "GET"),
-            url = o.optString("url"),
-            basliklar = o.optString("basliklar"),
-            govde = o.optString("govde"),
-            yanitYolu = o.optString("yanitYolu"),
-            hedef = o.optString("hedef"),
-            otomatik = o.optBoolean("otomatik", false),
-        )
+        fun fromJson(o: JSONObject): ApiRule {
+            val arr = o.optJSONArray("hedefler")
+            val hedefler = if (arr != null && arr.length() > 0) {
+                (0 until arr.length()).map {
+                    val h = arr.getJSONObject(it)
+                    RuleTarget(h.optString("yol"), h.optString("hedef"))
+                }
+            } else {
+                // Tek hedefli eski kayıt biçimi
+                listOf(RuleTarget(o.optString("yanitYolu"), o.optString("hedef")))
+            }
+            return ApiRule(
+                id = o.getString("id"),
+                ad = o.optString("ad"),
+                kaynak = o.optString("kaynak", KEY_TELEFON),
+                metot = o.optString("metot", "GET"),
+                url = o.optString("url"),
+                basliklar = o.optString("basliklar"),
+                govde = o.optString("govde"),
+                hedefler = hedefler,
+                otomatik = o.optBoolean("otomatik", false),
+            )
+        }
 
         fun listToJson(list: List<ApiRule>): String =
             JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()

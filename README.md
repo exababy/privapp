@@ -70,8 +70,11 @@ kutuya yazılmış tüm verileri de siler.
 1. **Kaynak kutu** – hangi kutudaki veri kullanılacak. Bu değer adreste, başlıklarda ve gövdede
    `{deger}` yazan yere konur.
 2. **API** – metot, adres, isteğe bağlı başlıklar (örneğin `Authorization: Bearer ANAHTAR`) ve gövde.
-3. **Hedef kutu** – yanıtın yazılacağı kutu. Yanıt JSON ise içinden alınacak alanı
-   `data.ad` veya `sonuclar[0].deger` biçiminde yazabilirsiniz; boş bırakılırsa yanıtın tamamı yazılır.
+3. **Hedef kutular** – yanıtın yazılacağı kutu ya da kutular. Yanıt JSON ise içinden alınacak alanı
+   `data.ad`, `data[0].ad` veya `sonuclar[0].deger` biçiminde yazabilirsiniz; boş bırakılırsa yanıtın
+   tamamı yazılır. **Kutu ekle** ile aynı kurala başka satırlar ekleyerek tek istekle yanıtın farklı
+   alanlarını farklı kutulara yazdırabilirsiniz. Seçilen alanlardan biri yanıtta yoksa kural hata
+   verir ve hiçbir kutuya yazmaz.
 
 Diğer kutuların değerleri de `{ad_soyad}`, `{telefon}`, `{ek_...}` yer tutucuları ile
 kullanılabilir. Kural ekranındaki **Test et** düğmesi kuralı kaydetmeden dener.
@@ -79,7 +82,8 @@ kullanılabilir. Kural ekranındaki **Test et** düğmesi kuralı kaydetmeden de
 Kurallar üç şekilde çalışır:
 
 - Personel formunda **API işlemleri** altındaki düğme ile,
-- "Kaydederken otomatik çalıştır" açıksa, personel kaydedilirken hedef kutu boşsa kendiliğinden,
+- "Kaydederken otomatik çalıştır" açıksa, personel kaydedilirken boş hedef kutusu varsa kendiliğinden
+  (dolu kutulara dokunmaz),
 - Kural listesindeki ▶ düğmesi ile tüm personel için toplu olarak.
 
 ## Geliştirme

@@ -160,7 +160,11 @@ class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewM
 
     fun label(key: String): String = fields.firstOrNull { it.key == key }?.label ?: key
 
-    /** Bir API kuralını formdaki değerlerle çalıştırıp sonucu hedef kutuya yazar. */
+    /** Kuralın kaynak ve hedef kutularının hepsi hâlâ tanımlı mı? */
+    fun kullanilabilir(rule: ApiRule): Boolean =
+        fields.any { it.key == rule.kaynak } && rule.hedefKutulari.all { h -> fields.any { it.key == h } }
+
+    /** Bir API kuralını formdaki değerlerle çalıştırıp sonuçları hedef kutulara yazar. */
     fun runRule(rule: ApiRule) {
         if (busy) return
         if (values[rule.kaynak].isNullOrBlank()) {
@@ -172,8 +176,12 @@ class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewM
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { g.api.run(rule, values.toMap()) }
             if (r.ok) {
-                values[rule.hedef] = r.value.orEmpty()
-                message = "\"${label(rule.hedef)}\" kutusu dolduruldu"
+                r.values.forEach { (k, v) -> values[k] = v }
+                message = if (r.values.size == 1) {
+                    "\"${label(r.values.keys.first())}\" kutusu dolduruldu"
+                } else {
+                    r.values.keys.joinToString(", ") { label(it) } + " kutuları dolduruldu"
+                }
             } else {
                 message = "${rule.ad}: ${r.error}"
             }
@@ -195,13 +203,18 @@ class PersonViewModel(app: Application, handle: SavedStateHandle) : AndroidViewM
         busyText = ""
         viewModelScope.launch {
             try {
-                // Otomatik kurallar: hedef kutu boş, kaynak kutu doluysa çalışır.
+                // Otomatik kurallar: boş hedef kutusu varsa ve kaynak kutu doluysa çalışır; dolu kutulara dokunmaz.
                 val warnings = ArrayList<String>()
-                for (rule in rules.filter { it.otomatik }) {
-                    if (!values[rule.hedef].isNullOrBlank() || values[rule.kaynak].isNullOrBlank()) continue
+                for (rule in rules.filter { it.otomatik && kullanilabilir(it) }) {
+                    val bos = rule.hedefKutulari.filter { values[it].isNullOrBlank() }
+                    if (bos.isEmpty() || values[rule.kaynak].isNullOrBlank()) continue
                     busyText = "${rule.ad} çalışıyor…"
                     val r = withContext(Dispatchers.IO) { g.api.run(rule, values.toMap()) }
-                    if (r.ok) values[rule.hedef] = r.value.orEmpty() else warnings.add("${rule.ad}: ${r.error}")
+                    if (r.ok) {
+                        r.values.forEach { (k, v) -> if (k in bos) values[k] = v }
+                    } else {
+                        warnings.add("${rule.ad}: ${r.error}")
+                    }
                 }
 
                 var fotoId = if (photoRemoved) null else savedFotoId
@@ -482,7 +495,7 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                 }
 
                 // API kuralları
-                val usable = vm.rules.filter { r -> vm.fields.any { it.key == r.hedef } && vm.fields.any { it.key == r.kaynak } }
+                val usable = vm.rules.filter { vm.kullanilabilir(it) }
                 if (usable.isNotEmpty()) {
                     BolumBasligi("API işlemleri")
                     Kart(Modifier.fillMaxWidth()) {
@@ -507,7 +520,7 @@ fun PersonScreen(onBack: () -> Unit, vm: PersonViewModel = viewModel()) {
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        "${vm.label(rule.kaynak)} → ${vm.label(rule.hedef)}",
+                                        "${vm.label(rule.kaynak)} → ${rule.hedefKutulari.joinToString(", ") { vm.label(it) }}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

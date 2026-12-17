@@ -1,6 +1,7 @@
 package com.privapp.personel
 
 import com.privapp.personel.data.ApiRule
+import com.privapp.personel.data.RuleTarget
 import com.privapp.personel.data.FieldDef
 import com.privapp.personel.data.FieldType
 import com.privapp.personel.data.Person
@@ -45,8 +46,20 @@ class ModelsTest {
 
     @Test
     fun `kurallar JSON olarak saklanip okunur`() {
-        val r = ApiRule("1", "Sorgu", "telefon", "POST", "https://x/y?t={deger}", "A: b", "{\"t\":\"{deger}\"}", "data.ad", "ek_sonuc", true)
+        val hedefler = listOf(RuleTarget("data.ad", "ek_sonuc"), RuleTarget("data[0].kod", "ek_kod"))
+        val r = ApiRule("1", "Sorgu", "telefon", "POST", "https://x/y?t={deger}", "A: b", "{\"t\":\"{deger}\"}", hedefler, true)
         assertEquals(listOf(r), ApiRule.listFromJson(ApiRule.listToJson(listOf(r))))
+
+        // Tek hedefli eski kayıt biçimi okunur
+        val eski = """[{"id":"9","ad":"Eski","kaynak":"telefon","metot":"GET","url":"https://x","yanitYolu":"a.b","hedef":"ek_x","otomatik":true}]"""
+        val okunan = ApiRule.listFromJson(eski).single()
+        assertEquals(listOf(RuleTarget("a.b", "ek_x")), okunan.hedefler)
+        assertEquals(true, okunan.otomatik)
+
+        // Eski sürümler için ilk hedef ayrıca yazılır
+        val json = r.toJson()
+        assertEquals("data.ad", json.getString("yanitYolu"))
+        assertEquals("ek_sonuc", json.getString("hedef"))
     }
 
     @Test
